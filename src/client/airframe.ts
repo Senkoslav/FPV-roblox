@@ -1,0 +1,66 @@
+// Cosmetic local 5-inch quad for chase view. All collision is resolved by the flight solver.
+const carbon = Color3.fromRGB(28, 33, 39);
+const orange = Color3.fromRGB(255, 91, 24);
+const alloy = Color3.fromRGB(105, 117, 124);
+const mint = Color3.fromRGB(82, 255, 214);
+const world = game.GetService("Workspace");
+
+export class Airframe {
+	private model = new Instance("Model");
+	private rotors = new Array<Part>();
+	private spin = 0;
+
+	public constructor() {
+		this.model.Name = "LS-05";
+		const piece = (name: string, size: Vector3, pose: CFrame, color: Color3, round = false) => {
+			const part = new Instance("Part");
+			part.Name = name;
+			part.Size = size;
+			part.CFrame = pose;
+			part.Color = color;
+			part.Material = color === mint ? Enum.Material.Neon : Enum.Material.Metal;
+			if (round) part.Shape = Enum.PartType.Cylinder;
+			part.Anchored = true;
+			part.CanCollide = false;
+			part.CanTouch = false;
+			part.CanQuery = false;
+			part.Parent = this.model;
+			return part;
+		};
+		this.model.PrimaryPart = piece("Deck", new Vector3(0.19, 0.046, 0.48), CFrame.identity, carbon);
+		piece("Cell", new Vector3(0.16, 0.105, 0.29), new CFrame(0, 0.08, 0.04), alloy);
+		piece("Strap", new Vector3(0.174, 0.119, 0.073), new CFrame(0, 0.08, 0.06), orange);
+		piece("Camera", new Vector3(0.12, 0.12, 0.1), new CFrame(0, 0.05, -0.22), orange);
+		piece("Lens", new Vector3(0.05, 0.081, 0.081), new CFrame(0, 0.06, -0.28).mul(CFrame.Angles(0, math.pi / 2, 0)), carbon, true);
+		piece("Tail", new Vector3(0.14, 0.032, 0.022), new CFrame(0, 0.005, 0.245), mint);
+		piece("Antenna", new Vector3(0.02, 0.22, 0.02), new CFrame(0, 0.09, 0.27).mul(CFrame.Angles(0.48, 0, 0)), carbon);
+		piece("Cap", new Vector3(0.06, 0.049, 0.06), new CFrame(0, 0.2, 0.324), orange);
+		for (const i of [-1, 1]) {
+			piece("Arm", new Vector3(0.82, 0.034, 0.058), CFrame.Angles(0, i * math.pi / 4, 0), carbon);
+			for (const j of [-1, 1]) {
+				const x = i * 0.29, z = j * 0.29;
+				const motor = new CFrame(x, 0.025, z).mul(CFrame.Angles(0, 0, math.pi / 2));
+				piece("Motor", new Vector3(0.091, 0.103, 0.103), motor, orange, true);
+				const disc = piece("Blur", new Vector3(0.012, 0.45, 0.45), motor.add(new Vector3(0, 0.06, 0)), alloy, true);
+				disc.Transparency = 0.74;
+				this.rotors.push(piece("Prop", new Vector3(0.45, 0.012, 0.046), new CFrame(x, 0.088, z), carbon));
+			}
+		}
+	}
+
+	public show(pose: CFrame, dt: number, power: number) {
+		this.model.Parent = world;
+		this.model.PivotTo(pose);
+		this.spin += dt * (20 + 40 * power);
+		this.rotors.forEach((rotor, index) => {
+			const x = index < 2 ? -0.29 : 0.29;
+			const z = index % 2 === 0 ? -0.29 : 0.29;
+			const direction = x * z > 0 ? 1 : -1;
+			rotor.CFrame = pose.mul(new CFrame(x, 0.088, z)).mul(CFrame.Angles(0, this.spin * direction, 0));
+		});
+	}
+
+	public hide() {
+		this.model.Parent = undefined;
+	}
+}

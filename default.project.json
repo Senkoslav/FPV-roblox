@@ -1,0 +1,69 @@
+{
+  "name": "LostSignal",
+  "tree": {
+    "$className": "DataModel",
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": { "StreamingEnabled": false, "Gravity": 35.035714 },
+      "Dock17": { "$path": "build/Dock17.model.json" }
+    },
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "Technology": "Future",
+        "LightingStyle": "Realistic",
+        "PrioritizeLightingQuality": true,
+        "TimeOfDay": "16:39:00",
+        "Brightness": 2.45,
+        "GeographicLatitude": 32,
+        "GlobalShadows": true,
+        "Ambient": [0.27, 0.30, 0.36],
+        "OutdoorAmbient": [0.47, 0.52, 0.59],
+        "EnvironmentDiffuseScale": 0.5,
+        "EnvironmentSpecularScale": 0.6
+      },
+      "Haze": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.32, "Offset": 0.05, "Haze": 1.65, "Glare": 0.18,
+          "Color": [0.83, 0.87, 0.92], "Decay": [0.95, 0.74, 0.57]
+        }
+      },
+      "Lens": { "$className": "BloomEffect", "$properties": { "Intensity": 0.24, "Threshold": 1.2, "Size": 18 } },
+      "Grade": { "$className": "ColorCorrectionEffect", "$properties": { "Contrast": 0.09, "Saturation": -0.07, "TintColor": [1, 0.967, 0.92] } }
+    },
+    "Players": { "$className": "Players", "$properties": { "CharacterAutoLoads": false } },
+    "TextChatService": {
+      "$className": "TextChatService",
+      "$properties": {
+        "ChatVersion": "TextChatService",
+        "CreateDefaultCommands": false,
+        "CreateDefaultTextChannels": false
+      },
+      "ChatWindowConfiguration": {
+        "$className": "ChatWindowConfiguration",
+        "$properties": { "Enabled": false }
+      },
+      "ChatInputBarConfiguration": {
+        "$className": "ChatInputBarConfiguration",
+        "$properties": { "Enabled": false }
+      }
+    },
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": { "$path": "out/shared" },
+      "rbxts_include": {
+        "$path": "include",
+        "node_modules": {
+          "$className": "Folder",
+          "@rbxts": { "$path": "node_modules/@rbxts" }
+        }
+      }
+    },
+    "ServerScriptService": { "$className": "ServerScriptService", "TS": { "$path": "out/server" } },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": { "$className": "StarterPlayerScripts", "TS": { "$path": "out/client" } }
+    }
+  }
+}

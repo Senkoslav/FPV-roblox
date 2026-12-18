@@ -1,0 +1,22 @@
+{
+  "name": "fpv-lost-signal",
+  "version": "0.1.0",
+  "description": "Lost Signal • FPV time trial for Roblox",
+  "private": true,
+  "scripts": {
+    "setup": "node tools/setup.mjs",
+    "map": "node tools/yard.mjs",
+    "compile": "rbxtsc",
+    "watch": "rbxtsc -w",
+    "serve": "node tools/run.mjs rojo serve",
+    "build": "npm run map && npm run compile && node tools/run.mjs rojo build -o build/LostSignal.rbxlx",
+    "test": "npm run build && node tools/run.mjs lune run tests/smoke.luau",
+    "test:studio": "npm run build && node tools/studio-test.mjs"
+  },
+  "devDependencies": {
+    "@rbxts/compiler-types": "3.0.0-types.0",
+    "@rbxts/types": "1.0.966",
+    "roblox-ts": "3.0.0",
+    "typescript": "5.5.3"
+  }
+}

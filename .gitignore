@@ -1,0 +1,10 @@
+.DS_Store
+node_modules/
+include/
+out/
+build/
+.tools/
+*.rbxl*
+*.lock.rbxl*
+*.tsbuildinfo
+sourcemap.json
