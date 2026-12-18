@@ -11,8 +11,8 @@ function group(Name, parent = root) {
 }
 const rgb = hex => hex.match(/../g).map(v => parseInt(v, 16) / 255);
 const rad = degrees => degrees * Math.PI / 180;
-const steel = "263845", black = "15222b", zinc = "85969a", concrete = "a39b8c";
-const white = "ece6ce", orange = "ea5623", yellow = "f9b439", ocean = "226474";
+const steel = "34424a", black = "1b2428", zinc = "85969a", concrete = "a39b8c";
+const white = "e4dfc9", orange = "d05626", yellow = "e9ad45", ocean = "296779";
 const led = "ffd899", mint = "63ffe0";
 function part(parent, Name, pos, size, color, material = "Metal", heading = 0, bank = 0, props = {}) {
   const c = Math.cos(rad(heading)), s = Math.sin(rad(heading));
@@ -23,8 +23,28 @@ function part(parent, Name, pos, size, color, material = "Metal", heading = 0, b
     CFrame: [...pos, ...rotation], TopSurface: "Smooth", BottomSurface: "Smooth", ...props,
   } });
   count++;
+  return parent.Children.at(-1);
 }
 const trim = { CanCollide: false, CanQuery: false, CastShadow: false };
+function detail(parent, ClassName, Name, Properties) {
+  const child = { ClassName, Name, Properties };
+  (parent.Children ??= []).push(child);
+  return child;
+}
+function stencil(panel, Face, Text, ink = white) {
+  const surface = detail(panel, "SurfaceGui", "Stencil", {
+    Face, SizingMode:"PixelsPerStud", PixelsPerStud:12, LightInfluence:0.72, MaxDistance:280,
+  });
+  detail(surface, "TextLabel", "Paint", {
+    Size:{UDim2:[[1,0],[1,0]]}, BackgroundTransparency:1, TextScaled:true, TextColor3:rgb(ink),
+    Text, Font:"GothamBold", AutoLocalize:false,
+  });
+}
+function downlight(panel, range, brightness) {
+  detail(panel,"SurfaceLight","Sodium",{
+    Face:"Bottom", Angle:116, Range:range, Brightness:brightness, Color:rgb("ffd2a0"), Shadows:false,
+  });
+}
 function beam(g, p1, p2, width, color) {
   const [dx,dy,dz] = p2.map((v,i) => v - p1[i]);
   part(g, "Brace", p1.map((v,i) => (v + p2[i])/2), [Math.hypot(dx,dy,dz),width,width],
@@ -35,16 +55,36 @@ function vertical(g, name, x, y, z, height, diameter, color, material = "Metal")
 }
 
 const quay = group("Quay");
-part(quay,"Harbour", [0,-9,0], [1950,5,1950], "305865","Glass");
+part(quay,"Seabed", [0,-22,0], [2048,5,2048], "34494c","Slate");
 part(quay,"Foundation",[0,-5,0],[610,9,570],concrete,"Concrete");
-part(quay,"Tarmac",[0,-0.25,0],[610,0.5,570],"51565a","Asphalt");
+part(quay,"Tarmac",[0,-0.25,0],[610,0.5,570],"626365","Asphalt");
+const paint = { ...trim, Transparency:0.18 };
 for (const x of [-94,173]) {
   for (const sign of [-1,1]) {
-    part(quay,"Edge",[x+sign*17,0.025,0],[0.44,0.05,525],yellow,"SmoothPlastic",0,0,trim);
+    part(quay,"Edge",[x+sign*17,0.025,0],[0.55,0.05,525],yellow,"Concrete",0,0,paint);
+    part(quay,"Bed",[x+sign*24,-0.05,0],[5.3,0.16,535],"84847c","Concrete",0,0,trim);
+    part(quay,"Channel",[x+sign*24,0.035,0],[1.32,0.05,535],black,"CorrodedMetal",0,0,trim);
     part(quay,"Rail",[x+sign*24,0.07,0],[0.65,0.14,535],zinc,"Metal",0,0,trim);
+    for (let z=-240; z<265; z+=40) {
+      part(quay,"Joint",[x+sign*24,0.05,z],[5.25,0.03,0.13],"343938","Metal",0,0,trim);
+      part(quay,"Tire wear",[x+sign*7,-0.03,z],[1.7,0.09,39.8],"393c3e","Asphalt",0,0,{...trim,Transparency:0.62});
+    }
+    for(const z of [-114,51,110]) {
+      const shoulder = x+sign*32;
+      part(quay,"Keep clear",[shoulder,-0.04,z],[9.4,0.12,35],"434648","Asphalt",0,0,trim);
+      for (let j=-14;j<=14;j+=4)
+        part(quay,"Hash",[shoulder,0.03,z+j],[9.7,0.05,0.91],"c9943b","Concrete",sign*35,0,paint);
+    }
   }
-  for (let z=-255;z<256;z+=19) part(quay,"Divider",[x,0.03,z],[0.55,0.06,9],white,"SmoothPlastic",0,0,trim);
+  for (let z=-255;z<256;z+=19) part(quay,"Divider",[x,0.03,z],[0.55,0.06,9],white,"Concrete",0,0,paint);
 }
+// Resurfacing and expansion seams are decoration. Only the continuous tarmac can catch a prop.
+for (let i=0; i<30; i++) {
+  const x = (i*149%543)-271, z = (i*83%516)-258;
+  part(quay,"Patch",[x,-0.04,z],[7+i%14,0.1,10+i%6],i%2?"54575b":"6a6b69","Asphalt",i%7-3,0,trim);
+}
+for (let z=-250; z<270; z+=50)
+  part(quay,"Seam",[0,-0.03,z],[600,0.1,0.14],"393a39","Asphalt",0,0,trim);
 for (const z of [-172,158]) {
   for (const side of [-1,1]) part(quay,"Lane",[30,0.04,z+side*17],[213,0.08,0.55],yellow,"SmoothPlastic",0,0,trim);
 }
@@ -62,15 +102,31 @@ function gantry(x,z,h) {
     for (const end of [-1,1]) {
       const foot = [x+s*24,2,z+end*10], joint = [x+s*24,h,z+end*4];
       part(g,"Bogie",foot,[5,4,9],steel);
+      part(g,"Buffer",[foot[0],2,foot[2]+end*4.6],[5,2.7,0.25],yellow);
+      for (let j=-1;j<=1;j++) {
+        part(g,"Danger",[foot[0]+j*1.35,2,foot[2]+end*4.75],[0.69,2.95,0.1],black,"Metal",0,-25,trim);
+      }
       beam(g,foot,joint,3.2,orange);
       beam(g,[x+s*24,h-14,z+end*6],[x+s*11,h,z+end*6],1.6,orange);
     }
     part(g,"Tie",[x+s*24,9,z],[3,2,21],orange);
     part(g,"Header",[x,h,z+s*5],[82,4.5,3.5],orange);
     part(g,"Runway",[x,h+2.7,z+s*5],[83,1,1.4],steel);
-    part(g,"Lamp",[x+s*17,h-2.5,z+5],[7,0.5,1.4],led,"Neon");
-    for (let j=-36;j<=36;j+=6) part(g,"Rib",[x+j,h,z+s*6.86],[0.38,4.4,0.25],"f67c3c");
+    downlight(part(g,"Lamp",[x+s*17,h-2.5,z+5],[7,0.5,1.4],led,"Neon"),57,2.2);
+    for (let j=-36;j<=36;j+=6) {
+      part(g,"Rib",[x+j,h,z+s*6.86],[0.38,4.4,0.25],"ea733b");
+      part(g,"Baluster",[x+j,h+4.2,z+s*6.7],[0.18,3.8,0.18],yellow,"Metal",0,0,trim);
+    }
+    for(const dy of [4.1,5.9]) part(g,"Rail",[x,h+dy,z+s*6.7],[75,0.18,0.18],yellow,"Metal",0,0,trim);
+    const board=part(g,"Capacity",[x,h,z+s*7.16],[21,4.55,0.34],steel,"Metal",0,0,trim);
+    stencil(board,s===1?"Back":"Front","DOCK  17");
+    for (let j=-3;j<3;j++)
+      beam(g,[x+j*12,h+3,z+s*5],[x+j*12+6,h+3,z-s*5],0.65,steel);
   }
+  for (const shift of [-3,-1,1,3])
+    part(g,"Cable",[x-12+shift,h-9,z],[0.15,18,0.15],black);
+  part(g,"Spreader",[x-12,h-18,z],[13,1.7,5],yellow);
+  for(const s of [-1,1]) part(g,"Lock",[x-12+s*5,h-19,z],[1.6,2.3,4],steel);
   part(g,"Trolley",[x+11,h+4.2,z],[12,3,14],steel);
   part(g,"Cab",[x+11,h-3,z],[8,8,7],yellow);
   part(g,"Window",[x+11,h-2,z],[8.2,3.4,7.3],"173846","Glass");
@@ -88,9 +144,26 @@ function warehouse(x,z,w,d,h) {
   // Open on both ends with a raised roof lantern.
   for (const s of [-1,1]) {
     const wall = x+s*w/2;
-    part(g,"Siding",[wall,h/2,z],[2,h,d],"667c80");
+    part(g,"Siding",[wall,h/2,z],[2,h,d],"78878a");
     part(g,"Plinth",[wall,4,z],[2.5,8,d],concrete,"Concrete");
-    part(g,"Window ribbon",[wall,h-8,z],[2.2,8,d],"28414a","Glass");
+    part(g,"Window ribbon",[wall,h-8,z],[2.2,8,d],"28414a","Glass",0,0,{Reflectance:0.19});
+    part(g,"Transom",[wall,h-8,z],[2.5,0.3,d],steel);
+    for (let i=0;i<10;i++) {
+      const bay = z-d/2+(i+0.5)*d/10;
+      part(g,"Mullion",[wall,h-8,bay],[2.45,8,0.24],zinc);
+      if (i%3===0) {
+        const face = wall+s*1.4;
+        const top = h-17;
+        part(g,"Shutter",[face,top/2,bay],[0.25,top,12],"545e60","DiamondPlate");
+        for (let j=2;j<top;j+=3)
+          part(g,"Slat",[face+s*0.15,j,bay],[0.07,0.19,12],steel,"Metal",0,0,trim);
+        part(g,"Canopy",[face+s*3,top,bay],[6,0.6,14],steel);
+        downlight(part(g,"Strip light",[face+s*4,top-0.42,bay],[0.5,0.36,9],led,"Neon"),37,1.5);
+      } else {
+        for(const f of [-1,0,1])
+          part(g,"Vertical seam",[wall+s*1.08,(h-7)/2,bay+f*4],[0.2,h-15,0.27],"616f72","Metal",0,0,trim);
+      }
+    }
     part(g,"Fascia",[wall,h-14,z],[2.5,2.2,d],orange);
     for(let i=0;i<=10;i++) part(g,"Column",[wall,h/2,z-d/2+i*d/10],[3,h,1.5],steel);
     const end = z+s*d/2;
@@ -106,7 +179,8 @@ function warehouse(x,z,w,d,h) {
   part(g,"Crown",[x,h+6,z],[18,1,d*0.84],concrete);
   for (let i=-3;i<=3;i++) {
     part(g,"Rafter",[x,h-2,z+i*d/8],[w,3,1.3],steel);
-    part(g,"Work light",[x,h-4,z+i*d/8],[22,1.1,1.3],led,"Neon");
+    const light=part(g,"Work light",[x,h-4,z+i*d/8],[22,1.1,1.3],led,"Neon");
+    if (i%2===0) downlight(light,57,3);
   }
   // Painted 17 on the loading bay.
   for (const [dx,dy,sx,sy] of [[-5,0,1.6,8],[2,3.2,7,1.6],[4,0,1.6,8]]) {
@@ -116,6 +190,7 @@ function warehouse(x,z,w,d,h) {
 warehouse(34,-17,112,148,49);
 warehouse(-233,133,85,157,38);
 
+let tankNumber = 0;
 function tank(x,z,h,d) {
   const g = group("Fuel tank");
   vertical(g,"Foot",x,1.5,z,3,d+3,concrete,"Concrete");
@@ -123,6 +198,23 @@ function tank(x,z,h,d) {
   for(const f of [0.18,0.81,1]) vertical(g,"Band",x,h*f+2,z,1.2,d+0.6,steel);
   vertical(g,"Warning",x,h*0.68+2,z,3,d+0.25,orange);
   vertical(g,"Vent",x,h+4,z,4,d*0.25,zinc);
+  const radius=d/2;
+  for(let j=0;j<12;j++) {
+    const yaw=30*j, r=radius-1.6;
+    const rx=x-r*Math.sin(rad(yaw)), rz=z+r*Math.cos(rad(yaw));
+    part(g,"Post",[rx,h+4.1,rz],[0.2,3.7,0.2],steel,"Metal",0,0,trim);
+    const mid=rad(yaw+15), apothem=r*Math.cos(rad(15));
+    part(g,"Guard",[x-apothem*Math.sin(mid),h+5.9,z+apothem*Math.cos(mid)],
+      [2*r*Math.sin(rad(15))+0.12,0.23,0.23],yellow,"Metal",yaw+15,0,trim);
+  }
+  const yaw=x<0?-42:42;
+  const panel = part(g,"Tank ID",[x-(radius+0.1)*Math.sin(rad(yaw)),h*0.48+2,z+(radius+0.1)*Math.cos(rad(yaw))],
+    [d*0.39,h*0.19,0.34], "c7c7b9","Metal",yaw,0,trim);
+  stencil(panel,"Back","TK-0"+(++tankNumber),steel);
+  const side=x<0?1:-1;
+  vertical(g,"Riser",x+side*(radius+1),h/2,z,h,1.35,"755347","CorrodedMetal");
+  for (const y of [5,h/2,h-3]) vertical(g,"Flange",x+side*(radius+1),y,z,0.55,2.2,zinc);
+  part(g,"Intake",[x+side*(radius-1.5),h,z],[6,1.35,1.35],zinc,"Metal",0,0,{Shape:"Cylinder"});
   for(const side of [-1,1]) vertical(g,"Ladder",x+side*1.35,h/2+2,z+d/2+0.7,h+4,0.36,steel);
   for(let y=2;y<h+3;y+=3) part(g,"Step",[x,y,z+d/2+0.7],[3,0.3,0.4],steel);
 }
@@ -134,7 +226,8 @@ function stack(x,z,h) {
   vertical(g,"Flue",x,h/2,z,h,13,"af644b","Brick");
   for (let i=0;i<5;i++) vertical(g,"Daymark",x,h-5-i*10,z,10,13.2,i%2?white:orange);
   for(const y of [26,h-52,h]) vertical(g,"Walkway",x,y,z,1.4,16,steel);
-  vertical(g,"Beacon",x,h+2,z,3,2,"ff4725","Neon");
+  part(g,"Outlet",[x,h+0.75,z],[7,0.1,7],black,"Metal",0,0,trim);
+  vertical(g,"Beacon",x+7,h+2,z,3,1.25,"ff4725","Neon");
 }
 stack(-191,-229,149);
 stack(-224,-229,122);
@@ -145,10 +238,21 @@ function container(x,z,level,color) {
   const y = 5+level*10;
   part(g,"Shell",[x,y,z],[10,10,28],color);
   for(const side of [-1,1]) {
-    part(g,"Door",[x,y,z+side*14.07],[9,9,0.18],steel);
-    for (const f of [-1,1]) part(g,"Latch",[x+f*2.7,y,z+side*14.3],[0.34,8.5,0.4],zinc);
-    for (let i=-11;i<14;i+=4) part(g,"Ridge",[x+side*5,y,z+i],[0.42,9.3,0.68],color);
-    part(g,"ID",[x+side*5.25,y+1.9,z+8],[0.1,2.4,4],white,"SmoothPlastic",0,0,trim);
+    part(g,"Door",[x,y,z+side*14.07],[9.3,9.3,0.18],color);
+    part(g,"Seal",[x,y,z+side*14.2],[0.17,9.4,0.1],black,"Rubber",0,0,trim);
+    for (const f of [-1,1]) {
+      part(g,"Latch",[x+f*2.7,y,z+side*14.3],[0.21,9,0.3],zinc);
+      part(g,"Lock",[x+f*2.1,y-2,z+side*14.5],[1.5,0.32,0.21],steel,"Metal",0,0,trim);
+    }
+    const id = part(g,"Serial",[x+1.39,y+2.6,z+side*14.23],[2.1,1.38,0.13],"e4d7b6","Metal",0,0,trim);
+    stencil(id,side===1?"Back":"Front","LSU\n"+(1000+Math.abs(x*13+z+level)),black);
+    for (let i=-12;i<=12;i+=2.4) part(g,"Ridge",[x+side*5,y,z+i],[0.42,9.3,0.68],color,"Metal",0,0,trim);
+    const owner=part(g,"Mark",[x+side*5.23,y+0.8,z],[0.09,3.7,20],color,"Metal",0,0,trim);
+    stencil(owner,side===1?"Right":"Left",level===1?"LINE  /  17":"NORTHLINE");
+    part(g,"Corner",[x+side*5,y,z+13.8],[0.44,9.95,0.7],steel);
+    part(g,"Corner",[x+side*5,y,z-13.8],[0.44,9.95,0.7],steel);
+    for(const dy of [-4.7,4.7])
+      part(g,"Frame",[x+side*5,y+dy,z],[0.47,0.49,27.2],color,"CorrodedMetal",0,0,trim);
   }
 }
 const paints = ["aa482c", ocean, "bf7c2d", "425a68", "7c928d"];
@@ -162,6 +266,7 @@ for(const [x,z] of [[-135,95],[-134,-180],[139,125],[221,-76],[106,-127],[-30,12
   const g = group("Floodlight");
   vertical(g,"Mast",x,25,z,50,1,steel);
   part(g,"Housing",[x,50,z],[11,4,2],steel);
+  downlight(g.Children.at(-1),60,2.5);
   for(const s of [-1,1]) for(const dx of [-3,0,3]) part(g,"Light",[x+dx,50,z+s],[2.5,3,0.3],led,"Neon");
 }
 
@@ -227,7 +332,10 @@ for(const [index,[x,y,z,heading]] of track.entries()){
     rail("Post",at(side*13.9,(10-y)/2),[1.8,y+10,1.9],steel);
     rail("Crossbar",at(0,side*9.85),[26,1.7,1.9],steel);
     rail("Strip",at(side*13.82,0,1),[0.95,18,0.14],index===0?mint:yellow,"Neon");
-    rail("Strip",at(0,side*9.8,1),[26,0.86,0.14],index===0?mint:yellow,"Neon");
+    const strip=rail("Strip",at(0,side*9.8,1),[26,0.86,0.14],index===0?mint:yellow,"Neon");
+    if(side===-1) detail(strip,"SurfaceLight","Spill",{
+      Face:"Bottom", Angle:135, Range:11, Brightness:1.55, Color:rgb(mint), Enabled:index===0,
+    });
     for(const s of [-1,1]) rail("Collar",at(side*13.9,s*9.85),[2.2,2.1,2.2],white);
     for(let j=0;j<3;j++) {
       const p=at(side*3,-y+0.12,12+j*4);

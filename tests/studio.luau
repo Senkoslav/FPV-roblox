@@ -1,6 +1,26 @@
 -- Optional integration check. Run from Studio's RunScript CLI against the local place.
 local yard = workspace:FindFirstChild("Dock17")
 assert(yard, "Dock 17 missing")
+require(game.ServerScriptService.TS.environment).harbour()
+-- Terrain contacts are meshed asynchronously. Give Studio up to two seconds to expose the water.
+local water
+for _=1,20 do
+	task.wait(0.1)
+	water=workspace:Raycast(Vector3.new(356,30,0), Vector3.new(0,-50,0))
+	if water and water.Material==Enum.Material.Water then break end
+end
+assert(water and water.Material==Enum.Material.Water and math.abs(water.Position.Y+4)<0.5,
+	water and tostring(water.Position).." "..tostring(water.Material) or "No water hit")
+assert(workspace.Terrain:FindFirstChildOfClass("Clouds") and workspace.GlobalWind.Magnitude>0)
+local plumes,lights,stencils=0,0,0
+for _,item in yard:GetDescendants() do
+	if item:IsA("ParticleEmitter") and item.WindAffectsDrag then plumes+=1 end
+	if item:IsA("SurfaceLight") and item.Name=="Sodium" and item.Enabled then lights+=1 end
+	if item:IsA("SurfaceGui") and item.Paint.Text~="" then stencils+=1 end
+end
+assert(plumes==3 and lights>=10 and stencils>=20)
+assert(game.Lighting:FindFirstChildOfClass("Sky") and game.Lighting:FindFirstChildOfClass("Atmosphere"))
+print("PASS: sea, clouds, steam, work lights, markings",water.Position.Y,plumes,lights,stencils)
 local flight = require(game.ReplicatedStorage.Shared.flight)
 local race = require(game.ReplicatedStorage.Shared.course)
 local filter = RaycastParams.new()
@@ -55,7 +75,9 @@ for i = 1,120*100 do
 		yaw = 0,
 		lift = math.clamp(vec.Y/16,-1,1)
 	}
-	pilot:step(input,cast)
+	local ground=workspace:Raycast(pos,Vector3.new(0,-4,0),filter)
+	local gap=ground and ground.Normal.Y>0.85 and ground.Distance-flight.RADIUS or math.huge
+	pilot:step(input,cast,gap)
 	assert(not pilot.failure, "Test pilot crashed going to gate "..(lap.next + 1))
 	lap:advance(pos, pilot.position, (i-1)*flight.STEP, flight.STEP)
 	if lap.last then break end

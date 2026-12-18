@@ -132,6 +132,8 @@ export class Hud {
 				if (part.Name === "Strip" && part.IsA("BasePart")) {
 					part.Color = active ? ice : amber;
 					part.Material = active ? Enum.Material.Neon : Enum.Material.SmoothPlastic;
+					const spill = part.FindFirstChildOfClass("SurfaceLight");
+					if (spill) spill.Enabled = active;
 				}
 			}
 			this.progress[index].BackgroundColor3 = active ? ice : running && (targetIndex === 0 || index < targetIndex) ? amber : Color3.fromRGB(81, 92, 96);
@@ -145,7 +147,10 @@ export class Hud {
 		const wrongSide = gate.CFrame.PointToObjectSpace(position).Z < -0.5;
 		const [point] = camera.WorldToViewportPoint(target);
 		const marginY = math.min(v.Y * 0.32, 155);
-		let x = point.X, y = point.Y - 60;
+		// Project the top edge too, so the distance tag clears the aperture when approaching.
+		const [rim] = camera.WorldToViewportPoint(target.add(gate.CFrame.UpVector.mul(gate.Size.Y / 2 + 2)));
+		const offset = math.clamp(point.Y - rim.Y + 32, 45, v.Y * 0.3 + 45);
+		let x = point.X, y = point.Y - offset;
 		let arrow = "";
 		if (point.Z <= 0.1) {
 			const right = camera.CFrame.PointToObjectSpace(target).X >= 0;
@@ -153,7 +158,7 @@ export class Hud {
 			y = v.Y * 0.5;
 			arrow = right ? " >" : "< ";
 		} else if (x < 65 || x > v.X - 65) arrow = x < 65 ? "< " : " >";
-		else if (y < marginY || y > v.Y - marginY) arrow = y < marginY ? "^ " : "v ";
+		else if (point.Y < 0 || point.Y > v.Y) arrow = point.Y < 0 ? "^ " : "v ";
 		this.marker.Position = UDim2.fromOffset(math.clamp(x, 65, math.max(65, v.X - 65)), math.clamp(y, marginY, v.Y - marginY));
 		this.marker.TextColor3 = wrongSide ? amber : ice;
 		const distance = math.round(target.sub(position).Magnitude * METRES);
@@ -189,8 +194,8 @@ export class Hud {
 			? tr("Левый стик  тяга и курс    Правый  тангаж и крен", "Left  throttle / yaw     Right  pitch / roll")
 			: tr("W S  тангаж    A D  крен    Q E  курс    Space Shift  тяга", "W S  pitch     A D  roll     Q E  yaw     Space Shift  lift");
 		this.lines[1].Text = pad
-			? tr("Y  сброс    X  режим    B  камера    ↑  трасса    ↓  помощь", "Y  reset    X  mode    B  camera    ↑  course    ↓  help")
-			: tr("R сброс   M режим   C вид   F трасса   [] угол   H помощь", "R reset   M mode   C view   F course   [] tilt   H help");
+			? tr("Y сброс  X режим  B вид  ↑ трасса  LB/RB угол  ← звук  ↓ помощь", "Y reset  X mode  B view  ↑ course  LB/RB tilt  ← sound  ↓ help")
+			: tr("R сброс  M режим  C вид  F трасса  [] угол  V звук  H помощь", "R reset  M mode  C view  F course  [] tilt  V audio  H help");
 		this.message.TextColor3 = drone.failure ? red : ice;
 		if (drone.failure) {
 			const cause = drone.failure === "water" ? tr("ВОДА", "SPLASH") : drone.failure === "range" ? tr("НЕТ СИГНАЛА", "SIGNAL LOST") : tr("АВАРИЯ", "CRASH");

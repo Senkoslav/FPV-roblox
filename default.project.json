@@ -7,30 +7,38 @@
       "$properties": { "StreamingEnabled": false, "Gravity": 35.035714 },
       "Dock17": { "$path": "build/Dock17.model.json" }
     },
+    "MaterialService": {
+      "$className": "MaterialService",
+      "$properties": { "Use2022Materials": true }
+    },
     "Lighting": {
       "$className": "Lighting",
       "$properties": {
         "Technology": "Future",
         "LightingStyle": "Realistic",
         "PrioritizeLightingQuality": true,
-        "TimeOfDay": "16:39:00",
-        "Brightness": 2.45,
-        "GeographicLatitude": 32,
+        "TimeOfDay": "17:33:00",
+        "Brightness": 2.85,
+        "GeographicLatitude": -29,
         "GlobalShadows": true,
-        "Ambient": [0.27, 0.30, 0.36],
-        "OutdoorAmbient": [0.47, 0.52, 0.59],
-        "EnvironmentDiffuseScale": 0.5,
-        "EnvironmentSpecularScale": 0.6
+        "ShadowSoftness": 0.32,
+        "ColorShift_Top": [0.46, 0.224, 0.059],
+        "Ambient": [0.21, 0.24, 0.285],
+        "OutdoorAmbient": [0.376, 0.431, 0.518],
+        "EnvironmentDiffuseScale": 0.68,
+        "EnvironmentSpecularScale": 0.82
       },
+      "Sky": { "$className": "Sky", "$properties": { "StarCount": 0 } },
       "Haze": {
         "$className": "Atmosphere",
         "$properties": {
-          "Density": 0.32, "Offset": 0.05, "Haze": 1.65, "Glare": 0.18,
-          "Color": [0.83, 0.87, 0.92], "Decay": [0.95, 0.74, 0.57]
+          "Density": 0.312, "Offset": 0.05, "Haze": 2.3, "Glare": 0.32,
+          "Color": [0.945, 0.835, 0.71], "Decay": [0.96, 0.75, 0.55]
         }
       },
-      "Lens": { "$className": "BloomEffect", "$properties": { "Intensity": 0.24, "Threshold": 1.2, "Size": 18 } },
-      "Grade": { "$className": "ColorCorrectionEffect", "$properties": { "Contrast": 0.09, "Saturation": -0.07, "TintColor": [1, 0.967, 0.92] } }
+      "Rays": { "$className": "SunRaysEffect", "$properties": { "Intensity": 0.035, "Spread": 0.78 } },
+      "Lens": { "$className": "BloomEffect", "$properties": { "Intensity": 0.27, "Threshold": 1.16, "Size": 24 } },
+      "Grade": { "$className": "ColorCorrectionEffect", "$properties": { "Contrast": 0.08, "Saturation": -0.14, "TintColor": [1, 0.945, 0.87] } }
     },
     "Players": { "$className": "Players", "$properties": { "CharacterAutoLoads": false } },
     "TextChatService": {

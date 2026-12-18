@@ -36,12 +36,17 @@ export class Airframe {
 		piece("Tail", new Vector3(0.14, 0.032, 0.022), new CFrame(0, 0.005, 0.245), mint);
 		piece("Antenna", new Vector3(0.02, 0.22, 0.02), new CFrame(0, 0.09, 0.27).mul(CFrame.Angles(0.48, 0, 0)), carbon);
 		piece("Cap", new Vector3(0.06, 0.049, 0.06), new CFrame(0, 0.2, 0.324), orange);
+		piece("Skid", new Vector3(0.15, 0.032, 0.36), new CFrame(0, -0.056, 0.01), alloy);
+		piece("Battery plug", new Vector3(0.061, 0.043, 0.057), new CFrame(0.044, 0.073, 0.208), orange);
 		for (const i of [-1, 1]) {
 			piece("Arm", new Vector3(0.82, 0.034, 0.058), CFrame.Angles(0, i * math.pi / 4, 0), carbon);
 			for (const j of [-1, 1]) {
 				const x = i * 0.29, z = j * 0.29;
 				const motor = new CFrame(x, 0.025, z).mul(CFrame.Angles(0, 0, math.pi / 2));
-				piece("Motor", new Vector3(0.091, 0.103, 0.103), motor, orange, true);
+				piece("Motor", new Vector3(0.079, 0.105, 0.105), motor, orange, true);
+				piece("Bell", new Vector3(0.028, 0.11, 0.11), motor.add(new Vector3(0, 0.036, 0)), carbon, true);
+				piece("Nut", new Vector3(0.033, 0.042, 0.042), motor.add(new Vector3(0, 0.075, 0)), alloy, true);
+				piece("Isolator", new Vector3(0.049, 0.08, 0.08), motor.add(new Vector3(0, -0.057, 0)), carbon, true);
 				const disc = piece("Blur", new Vector3(0.012, 0.45, 0.45), motor.add(new Vector3(0, 0.06, 0)), alloy, true);
 				disc.Transparency = 0.74;
 				this.discs.push(disc);
