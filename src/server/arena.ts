@@ -28,9 +28,10 @@ function solid(g: Instance, name: string, p: Vector3, size: Vector3, hex: string
 }
 
 export function buildArena(pickup: (player: Player, box: Part) => boolean) {
-	// Crates sit off the running lanes. The warehouse contains two covered pickup points.
+	// A first-person camera may have a nearby crate just outside the viewport.
+	const collectors=new Map<Part,(player:Player)=>void>();
 	let i = 0;
-	for (const coords of [[-102,116],[25,32],[44,-67],[162,-114],[-130,-112],[148,132]]) {
+	for (const coords of [[-102,116],[25,32],[-185,145],[162,-114],[-130,-112],[148,132]]) {
 		const p = new Vector3(coords[0],1.22,coords[1]);
 		const g = new Instance("Model");
 		g.Name = "Drop"+(++i);
@@ -64,7 +65,7 @@ export function buildArena(pickup: (player: Player, box: Part) => boolean) {
 		prompt.Parent=box;
 		g.Parent=supplies;
 		let available = true;
-		prompt.Triggered.Connect(player => {
+		function collect(player: Player) {
 			if (!available || !pickup(player,box)) return;
 			available=false;
 			box.SetAttribute("ReadyAt",world.GetServerTimeNow()+RESTOCK);
@@ -79,7 +80,9 @@ export function buildArena(pickup: (player: Player, box: Part) => boolean) {
 				box.SetAttribute("ReadyAt",undefined);
 				available=true;
 			});
-		});
+		}
+		prompt.Triggered.Connect(collect);
+		collectors.set(box,collect);
 	}
 	// Mid-height cover turns long sight lines into short crossings and gives pilots shelter.
 	for (const [x,z] of [[-110,95],[-78,77],[-81,-64],[-113,-75],[11,22],[52,-35],[15,-52],[59,18],[161,-65],[185,-12],[158,79],[75,120]]) {
@@ -89,6 +92,14 @@ export function buildArena(pickup: (player: Player, box: Part) => boolean) {
 		for (const s of [-1,1])
 			solid(arena,"Stripe",p.add(new Vector3(s*2.7,0,0)),new Vector3(0.64,4.05,2.35),"d59032");
 	}
+	return (player: Player,position: Vector3)=>{
+		for (const [box,collect] of collectors) {
+			if (box.Position.sub(position).Magnitude<=9 && box.GetAttribute("ReadyAt")===undefined) {
+				collect(player);
+				return;
+			}
+		}
+	};
 }
 
 export function enablePractice() {

@@ -9,7 +9,7 @@ export function launchAt(yard: Instance, root: CFrame, heading: Vector3) {
 	const p=root.Position;
 	const fromSky=new Vector3(p.X,300,p.Z);
 	const roof=game.GetService("Workspace").Spherecast(fromSky,0.87,new Vector3(0,p.Y-300,0),filter);
-	const height=roof ? math.max(p.Y+3.1,300-roof.Distance+2.7) : p.Y+3.1;
+	const height=roof ? math.max(p.Y+2.8,300-roof.Distance+2.7) : p.Y+2.8;
 	const start=new Vector3(p.X,height,p.Z);
 	return CFrame.lookAt(start,start.add(forward));
 }

@@ -26,15 +26,14 @@ function flash(part: Part,range: number) {
 	light.Parent=part;
 	tween.Create(light,new TweenInfo(0.18),{Brightness:0}).Play();
 }
-function bang(at: Vector3, blast: boolean, volume: number) {
+function bang(at: Vector3, volume: number) {
 	const camera=world.CurrentCamera;
 	const distance=camera ? at.sub(camera.CFrame.Position).Magnitude : 999;
 	if (distance>300 || volume===0) return;
 	const sample=new Instance("AudioPlayer");
 	sample.Asset="rbxasset://sounds/impact_explosion_03.mp3";
-	sample.PlaybackSpeed=blast ? 0.94 : 2.6;
-	sample.Volume=(blast ? 0.75 : 0.32)*volume/(1+distance/44);
-	if (!blast) sample.PlaybackRegion=new NumberRange(0,0.28);
+	sample.PlaybackSpeed=0.94;
+	sample.Volume=0.75*volume/(1+distance/44);
 	const output=new Instance("AudioDeviceOutput");
 	output.Parent=sample;
 	const wire=new Instance("Wire");
@@ -45,7 +44,7 @@ function bang(at: Vector3, blast: boolean, volume: number) {
 	sample.Play();
 	debris.AddItem(sample,3);
 }
-export function shot(from: Vector3,to: Vector3, volume: number) {
+export function shot(from: Vector3,to: Vector3) {
 	const tip=from.Lerp(to,math.min(1,80/math.max(0.01,to.sub(from).Magnitude)));
 	const ray=visual(from.Lerp(tip,0.5),new Vector3(0.036,0.036,tip.sub(from).Magnitude),Color3.fromRGB(255,217,126));
 	ray.CFrame=CFrame.lookAt(ray.Position,tip);
@@ -54,7 +53,6 @@ export function shot(from: Vector3,to: Vector3, volume: number) {
 	flash(muzzle,9);
 	muzzle.Shape=Enum.PartType.Ball;
 	tween.Create(muzzle,new TweenInfo(0.08),{Transparency:1}).Play();
-	bang(from,false,volume);
 }
 export function burst(at: Vector3,volume: number) {
 	// All visible effects are local. Only the server can apply damage.
@@ -81,5 +79,25 @@ export function burst(at: Vector3,volume: number) {
 		p.CFrame=CFrame.lookAt(at,tip);
 		tween.Create(p,new TweenInfo(0.3),{Position:tip,Transparency:1}).Play();
 	}
-	bang(at,true,volume);
+	bang(at,volume);
+}
+
+// A small, short-lived visual. No input to hit detection or camera raycasts.
+export function eject(camera:Camera,id:number) {
+	const brass=visual(camera.CFrame.PointToWorldSpace(new Vector3(.21,-.115,-1.24)),new Vector3(id>1?.175:.113,.054,.054),Color3.fromRGB(213,156,62));
+	brass.Material=Enum.Material.Metal;
+	brass.Shape=Enum.PartType.Cylinder;
+	const start=brass.Position;
+	const velocity=camera.CFrame.VectorToWorldSpace(new Vector3(3.35+math.random(),3.5+math.random(),-.3));
+	let elapsed=0;
+	const link=game.GetService("RunService").RenderStepped.Connect(dt=>{
+		elapsed+=dt;
+		if (elapsed>.48 || !brass.Parent) {
+			link.Disconnect();
+			brass.Destroy();
+			return;
+		}
+		const pos=start.add(velocity.mul(elapsed)).sub(new Vector3(0,28*elapsed*elapsed,0));
+		brass.CFrame=new CFrame(pos).mul(CFrame.Angles(17*elapsed,33*elapsed,21*elapsed));
+	});
 }

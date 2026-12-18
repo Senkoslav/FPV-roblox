@@ -1,4 +1,4 @@
--- Test the Luau and gate transforms embedded in the actual file shipped to Studio.
+-- Test the Luau and battlefield embedded in the actual file shipped to Studio.
 local fs = require("@lune/fs")
 local rbx = require("@lune/roblox")
 local luau = require("@lune/luau")
@@ -11,12 +11,10 @@ local function load(module)
 	})()
 end
 local shared = game.ReplicatedStorage.Shared
-local flight, course = load(shared.flight), load(shared.course)
-local yard = game.Workspace.Dock17
-local gates = {}
-for i=1,8 do gates[i]=yard.Gates[tostring(i)].Opening end
-local start = gates[1].CFrame * CFrame.new(0,0,58)
-local radius, dt = flight.RADIUS, flight.STEP
+local flight, combat = load(shared.flight), load(shared.combat)
+local yard = game.Workspace.Front
+local start = CFrame.new(-94,12,123)
+local dt = flight.STEP
 local function empty() return nil end
 local function near(a,b,epsilon) assert(math.abs(a-b)<epsilon, ("got %.6f, expected %.6f"):format(a,b)) end
 local function input(pitch,roll,yaw,lift)
@@ -32,15 +30,15 @@ local function check(name,fn)
 	print("PASS: "..name)
 end
 
-check("Place contains player, server, runtime, static map and eight unobstructed triggers",function()
+check("Place contains player, server, runtime, trenches, tree belts and shelters",function()
 	assert(game.StarterPlayer.StarterPlayerScripts.TS.main:IsA("LocalScript"))
 	assert(game.ServerScriptService.TS.main:IsA("Script"))
 	assert(game.ReplicatedStorage.rbxts_include.RuntimeLib:IsA("ModuleScript"))
 	assert(not game.Workspace.StreamingEnabled)
-	assert(#yard.Gates:GetChildren()==8)
-	for _,g in gates do
-		assert(g.Anchored and not g.CanQuery and not g.CanCollide and g.Transparency==1)
-	end
+	assert(#yard.Trenches:GetChildren()>100 and #yard.Windbreaks:GetChildren()>100)
+	local count=0
+	for _,item in yard:GetChildren() do if item.Name=="Shelter" then count+=1 end end
+	assert(count==4)
 	for _,item in game:GetDescendants() do
 		if item:IsA("LuaSourceContainer") then assert(luau.compile(item.Source)) end
 	end
@@ -158,71 +156,89 @@ check("Soft contact slides, hard normal impact stops and freezes",function()
 end)
 
 check("Water and signal-loss limits",function()
-	for _,case in {{0,-5,"water"},{431,15,"range"},{0,266,"range"}} do
+	for _,case in {{0,-18,"water"},{431,15,"range"},{0,266,"range"}} do
 		local drone=flight.Aircraft.new(CFrame.new(case[1],case[2],0))
 		run(drone,input(0,0,0,1),1)
 		assert(drone.failure==case[3])
 	end
 end)
 
-check("Every oriented opening accepts only forward in-frame crossings",function()
-	for i,g in gates do
-		local function point(x,y,z) return g.CFrame:PointToWorldSpace(Vector3.new(x,y,z)) end
-		near(course.crossing(g,point(1,0,12),point(-1,0,-36),radius),0.25,1e-4)
-		assert(course.crossing(g,point(0,0,-1),point(0,0,1),radius)==nil)
-		assert(course.crossing(g,point(12.6,0,1),point(12.6,0,-1),radius)==nil)
-		assert(course.crossing(g,point(0,8.5,1),point(0,8.5,-1),radius)==nil)
-		local path = gates[i%#gates+1].CFrame.Position-g.CFrame.Position
-		assert(path:Dot(g.CFrame.LookVector)>0)
-	end
-end)
-
-check("Ordered gates, flying finish, record and reset",function()
-	local trial=course.TimeTrial.new(gates,radius)
-	local function pass(index,t)
-		local gate=gates[index]
-		local direction=gate.CFrame.LookVector
-		trial:advance(gate.CFrame.Position-direction,gate.CFrame.Position+direction,t,dt)
-	end
-	pass(2,0)
-	assert(trial.started==nil)
-	pass(1,1)
-	pass(3,2)
-	pass(1,3)
-	assert(trial.next==1 and not trial.last)
-	for i=2,8 do pass(i,2*i) end
-	pass(1,21)
-	near(trial.best,20,1e-5)
-	for i=2,8 do pass(i,21+i*3) end
-	pass(1,50)
-	near(trial.best,20,1e-5)
-	near(trial.last,29,1e-5)
-	assert(trial.next==1)
-	trial:reset()
-	assert(trial.next==0 and not trial.started and not trial.last)
-	near(trial.best,20,1e-5)
-end)
-
-check("Six seconds forward at 30, 60 and 120 FPS targets gate 3",function()
+check("FPV speed upgrade changes flight consistently at 30, 60 and 120 FPS",function()
+	local stock=flight.Aircraft.new(start)
+	run(stock,input(1),360)
 	local reference
 	for _,fps in {30,60,120} do
-		local drone=flight.Aircraft.new(start)
-		local trial=course.TimeTrial.new(gates,radius)
-		local time,accumulator=0,0
-		for _=1,6*fps do
+		local drone=flight.Aircraft.new(start,"Angle",combat.boost(3))
+		local accumulator=0
+		for _=1,3*fps do
 			accumulator+=1/fps
 			while accumulator>=dt do
-				local from=drone.position
 				drone:step(input(1),empty)
-				trial:advance(from,drone.position,time,dt)
-				time+=dt
 				accumulator-=dt
 			end
 		end
-		assert(trial.next==2 and trial.started>0 and not drone.failure)
-		near(drone.position.Y,start.Position.Y,0.1)
+		assert(not drone.failure and drone.velocity.Magnitude>stock.velocity.Magnitude)
 		if reference then assert((drone.position-reference).Magnitude<0.01) end
 		reference=drone.position
+	end
+end)
+
+check("Upgrade spending, limits, battery, range and night vision",function()
+	local p=combat.fresh()
+	assert(not combat.upgrade(p,"Speed"))
+	p.Kills=5
+	assert(not combat.upgrade(p,"Unknown"))
+	assert(combat.upgrade(p,"Camera") and not combat.upgrade(p,"Camera"))
+	for _=1,3 do assert(combat.upgrade(p,"Drone")) end
+	assert(not combat.upgrade(p,"Drone") and combat.battery(p.Drone)==65)
+	assert(combat.upgrade(p,"Range") and combat.signal(p.Range)==98)
+	assert(combat.points(p)==0 and not combat.upgrade(p,"Armor"))
+	assert(combat.health(3)==130 and combat.movement(3)>combat.movement(0))
+end)
+
+check("Two launches, cooldown and empty-only local resupply",function()
+	local bag=combat.Loadout.new()
+	bag:reset(0)
+	assert(bag:launch(1) and not bag:launch(1.05) and bag.drones==1)
+	assert(not bag:replenish(3,true))
+	assert(bag:launch(2) and not bag:launch(5) and bag.drones==0)
+	assert(not bag:replenish(20,true) and not bag:replenish(1,false))
+	assert(bag:replenish(4,true) and bag.drones==2 and not bag:replenish(4,true))
+end)
+
+check("Weapon unlock thresholds, fire rate, separate magazines and reload",function()
+	local bag=combat.Loadout.new()
+	bag:reset(0)
+	assert(bag:shoot(0) and not bag:shoot(0.1) and bag.ammo==11)
+	assert(not bag:switchTo(1,1) and bag:switchTo(1,2) and bag.ammo==24)
+	assert(bag:shoot(1) and bag:switchTo(0,2) and bag.ammo==11)
+	assert(bag:reload(2,1) and not bag:shoot(3) and not bag:finishReload(3,1))
+	assert(bag:finishReload(3.4,1) and bag.ammo==15)
+	assert(bag:switchTo(1,2) and bag.ammo==23)
+	assert(not bag:switchTo(2,4) and bag:switchTo(2,5))
+	assert(not bag:switchTo(3,8) and bag:switchTo(3,9))
+	assert(not bag:switchTo(-1,500) and not bag:switchTo(1.5,500) and not bag:switchTo(4,500))
+end)
+
+check("Drone direct and splash damage, stick validation",function()
+	assert(combat.damageAt(0,0,true)>combat.health(3))
+	assert(combat.damageAt(6,0,false)<combat.damageAt(2,0,false))
+	assert(combat.damageAt(20,3,false)==0)
+	assert(combat.validAxis(-1) and not combat.validAxis(0/0) and not combat.validAxis(2))
+end)
+
+check("Empty and tactical reload timings, interruption and upgrade",function()
+	for id=0,3 do
+		local bag=combat.Loadout.new()
+		bag:reset(0)
+		bag:switchTo(id,10)
+		assert(bag:shoot(0) and bag:reload(1,0))
+		local partial=bag.reloadDuration
+		assert(bag:launch(1.2) and bag.reloadEnds==0 and not bag:finishReload(5,0))
+		bag.ammo=0
+		assert(bag:reload(7,0) and bag.reloadDuration>partial)
+		assert(bag:finishReload(11,0) and bag:shoot(12))
+		assert(bag:reload(13,3) and bag.reloadDuration<partial)
 	end
 end)
 

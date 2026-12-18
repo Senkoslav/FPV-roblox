@@ -47,7 +47,7 @@ export class Aircraft {
 	private rates = Vector3.zero;
 	private heading: number;
 
-	public constructor(spawn: CFrame, public mode: Mode = "Angle") {
+	public constructor(spawn: CFrame, public mode: Mode = "Angle", private boost = 1) {
 		this.position = spawn.Position;
 		this.attitude = spawn.Rotation;
 		this.heading = this.bearing();
@@ -78,7 +78,7 @@ export class Aircraft {
 		const localVelocity = course.VectorToObjectSpace(this.velocity);
 		// Braking is a real counter-bank. Ease it out as the pilot takes control.
 		const stick = math.sqrt(pitch * pitch + roll * roll);
-		const limit = math.rad(34) / math.max(1, stick);
+		const limit = math.atan(math.tan(math.rad(34))*this.boost) / math.max(1, stick);
 		const brake = math.max(0, 1 - stick * 4) * math.min(0.052, math.rad(26) / math.max(1, this.velocity.Magnitude));
 		const goal = course.mul(CFrame.Angles(
 			-pitch * limit - localVelocity.Z * brake, 0, -roll * limit + localVelocity.X * brake,
@@ -130,8 +130,8 @@ export class Aircraft {
 		const oldUp = this.attitude.UpVector;
 		// Body-normal drag is higher than edge-on drag. Thrust rises slightly close to a flat surface.
 		const normalSpeed = this.velocity.Dot(oldUp);
-		const drag = this.velocity.mul(0.11 + 0.0045 * this.velocity.Magnitude)
-			.add(oldUp.mul(0.004 * math.abs(normalSpeed) * normalSpeed));
+		const drag = this.velocity.mul(0.11 + 0.0045 * this.velocity.Magnitude / (this.boost*this.boost))
+			.add(oldUp.mul(0.004 / this.boost * math.abs(normalSpeed) * normalSpeed));
 		const cushion = 1 + 0.11 * math.max(0, oldUp.Y) * math.exp(-math.max(0, floorGap) / 0.68);
 		const demand = this.mode === "Angle"
 			? (G + drag.Y + (input.lift * 19 - this.velocity.Y) * 5.5) / math.max(0.35, oldUp.Y)
@@ -140,7 +140,7 @@ export class Aircraft {
 		const acceleration = this.attitude.UpVector.mul(this.thrust * cushion).sub(UP.mul(G)).sub(drag);
 		this.velocity = this.velocity.add(acceleration.mul(STEP));
 		this.travel(sweep);
-		if (this.position.Y < -4) this.failure = "water";
+		if (this.position.Y < -16) this.failure = "water";
 		if (this.position.Y > 265 || math.abs(this.position.X) > 430 || math.abs(this.position.Z) > 410) {
 			this.failure = "range";
 		}

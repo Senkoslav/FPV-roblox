@@ -1,4 +1,4 @@
-// Cosmetic local 5-inch quad for chase view. All collision is resolved by the flight solver.
+// Visible to other players. The server owns the collision proxy.
 const carbon = Color3.fromRGB(28, 33, 39);
 const orange = Color3.fromRGB(255, 91, 24);
 const alloy = Color3.fromRGB(105, 117, 124);

@@ -5,11 +5,10 @@ const actions = game.GetService("ContextActionService");
 const gui = game.GetService("GuiService");
 const key = Enum.KeyCode;
 
-export type Action = "cancel" | "mode" | "view" | "tiltUp" | "tiltDown";
+export type Action = "cancel" | "mode" | "tiltUp" | "tiltDown";
 const commands = new Map<Enum.KeyCode, Action>([
 	[key.One, "cancel"], [key.X, "cancel"], [key.ButtonY, "cancel"],
 	[key.M, "mode"], [key.ButtonX, "mode"],
-	[key.C, "view"], [key.ButtonB, "view"],
 	[key.LeftBracket, "tiltDown"], [key.ButtonL1, "tiltDown"],
 	[key.RightBracket, "tiltUp"], [key.ButtonR1, "tiltUp"],
 ]);

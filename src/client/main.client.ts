@@ -1,10 +1,13 @@
+import { FirstPerson } from "./firstPerson";
 import { METRES, Mode } from "../shared/flight";
-import { BRANCHES } from "../shared/combat";
+import { BRANCHES, WEAPONS, unlocked } from "../shared/combat";
 import { Airframe } from "./airframe";
 import { Controls } from "./controls";
 import { MotorAudio } from "./motors";
-import { Hud, Readout } from "./hud";
-import { burst, shot } from "./effects";
+import { Hud, Readout, stat } from "./hud";
+import { WeaponAudio } from "./weaponAudio";
+import { handling, ObserverPose, reloadState } from "./handling";
+import { burst, eject, shot } from "./effects";
 
 const world=game.GetService("Workspace");
 const me=game.GetService("Players").LocalPlayer;
@@ -18,6 +21,45 @@ if (!game.IsLoaded()) game.Loaded.Wait();
 for (const kind of [Enum.CoreGuiType.Backpack,Enum.CoreGuiType.Health,Enum.CoreGuiType.Chat,Enum.CoreGuiType.PlayerList])
 	starter.SetCoreGuiEnabled(kind,false);
 const sound=new MotorAudio();
+const first=new FirstPerson();
+const weapons=new WeaponAudio();
+const players=game.GetService("Players");
+const observers=new Map<Player,ObserverPose>();
+const fired=new Map<number,number>();
+const rest=handling(0,false);
+
+function forget(p:Player) {
+	observers.get(p)?.destroy();
+	observers.delete(p);
+	fired.delete(p.UserId);
+	weapons.reload(p,0);
+}
+players.PlayerRemoving.Connect(forget);
+
+function updateObservers(now:number) {
+	for(const p of players.GetPlayers()) {
+		if (p===me) continue;
+		const body=p.Character;
+		const tool=body?.FindFirstChildOfClass("Tool");
+		const root=body?.PrimaryPart;
+		let observer=observers.get(p);
+		if (!tool || !body || !root || !tool.FindFirstChild("Handle") || p.GetAttribute("Piloting")) {
+			if(observer) forget(p);
+			continue;
+		}
+		if (observer?.gun!==tool) {
+			observer?.destroy();
+			observer=new ObserverPose(tool,body);
+			observers.set(p,observer);
+		}
+		const state=reloadState(p,now);
+		const id=(p.GetAttribute("Weapon") as number)??0;
+		weapons.reload(p,id,state,root.Position);
+		const kick=math.max(0,1-(time()-(fired.get(p.UserId)??-1))*10);
+		observer.update(id,state?.motion??rest,kick);
+	}
+}
+me.GetAttributeChangedSignal("Weapon").Connect(()=>weapons.equip(stat("Weapon")));
 const hud=new Hud(b=>events.FireServer("upgrade",b));
 const key=Enum.KeyCode;
 const idle=[0,0,0,0];
@@ -35,7 +77,11 @@ interface View {
 const views=new Map<number,View>();
 const lastEnded=new Map<number,number>();
 let current:View|undefined;
-let chase=false;
+let wearing=0;
+let nv=false;
+let trigger=false;
+let nextFire=0;
+let localParts=new Array<BasePart>();
 let trim=0;
 let yaw=0;
 let pitch=0;
@@ -45,15 +91,13 @@ let recoil=0;
 let shake=0;
 let lastControl=0;
 let character:Model|undefined;
-const camFilter = new RaycastParams();
-camFilter.RespectCanCollide=true;
+
 
 const controls=new Controls(action=>{
 	if (!current) return;
 	switch (action) {
 		case "cancel": events.FireServer("cancel",current.id);break;
 		case "mode": events.FireServer("mode",current.id);break;
-		case "view": chase=!chase;break;
 		case "tiltUp": trim=math.min(24,trim+3);break;
 		case "tiltDown": trim=math.max(-18,trim-3);break;
 	}
@@ -80,7 +124,8 @@ function track(owner:number,id:number,pose:CFrame,ttl:number) {
 	views.set(owner,view);
 	if (owner===me.UserId) {
 		current=view;
-		aim=hud.menu=chase=false;
+		aim=hud.menu=nv=trigger=false;
+		wearing=time()+.85;
 		controls.bind(true);
 		lastControl=0;
 	}
@@ -106,13 +151,20 @@ events.OnClientEvent.Connect((action:string,a:unknown,b:unknown,c:unknown,d:numb
 		if (c==="range" || c==="water") hud.say("СИГНАЛ ПОТЕРЯН","SIGNAL LOST");
 		if (c==="cancel") hud.say("СВЯЗЬ ПРЕРВАНА    −1 FPV","DISCONNECTED    −1 FPV");
 	}
-	if (action==="shot") shot(a as Vector3,b as Vector3,sound.volume());
+	if (action==="shot") {
+		const own=d===me.UserId;
+		weapons.fire(c as number,own?undefined:a as Vector3);
+		fired.set(d,time());
+		if (own && world.CurrentCamera && !current) eject(world.CurrentCamera,c as number);
+		shot(a as Vector3,b as Vector3);
+	}
 	if (action==="burst") {
 		burst(a as Vector3,sound.volume());
 		const camera=world.CurrentCamera;
 		if (camera) shake=math.max(0,1-camera.CFrame.Position.sub(a as Vector3).Magnitude/55)*0.065;
 	}
 	if (action==="hit") hud.hit(a as number,b as boolean);
+	if (action==="unlock") hud.say("ДОСТУПНО    "+tostring(a)+"    [ "+tostring(b)+" ]","UNLOCKED    "+tostring(a)+"    [ "+tostring(b)+" ]",3);
 	if (action==="empty") hud.say("НАЙДИ ЯЩИК   /   ЗАЖМИ E","FIND A CACHE   /   HOLD E");
 	if (action==="ground") hud.say("ДЛЯ ЗАПУСКА ВСТАНЬ НА ЗЕМЛЮ","LAND BEFORE DEPLOYING");
 	if (action==="restock") hud.say("ЗАПАС ПОПОЛНЕН    +2 FPV","RESUPPLIED    +2 FPV");
@@ -121,22 +173,31 @@ events.OnClientEvent.Connect((action:string,a:unknown,b:unknown,c:unknown,d:numb
 function fire() {
 	const cam=world.CurrentCamera;
 	if (!cam || !me.Character || current || hud.menu) return;
+	if (time()<nextFire || me.GetAttribute("Reloading")) return;
+	nextFire=time()+WEAPONS[stat("Weapon")].interval+.012;
 	const filter=new RaycastParams();
 	filter.FilterDescendantsInstances=[me.Character];
-	const ray=world.Raycast(cam.CFrame.Position,cam.CFrame.LookVector.mul(500),filter);
-	events.FireServer("fire",ray ? ray.Position : cam.CFrame.Position.add(cam.CFrame.LookVector.mul(500)));
-	if ((me.GetAttribute("Ammo") as number)>0 && !me.GetAttribute("Reloading")) recoil=0.024;
+	const ray=world.Raycast(cam.CFrame.Position,cam.CFrame.LookVector.mul(750),filter);
+	events.FireServer("fire",ray ? ray.Position : cam.CFrame.Position.add(cam.CFrame.LookVector.mul(750)));
+	if (stat("Ammo")>0) recoil=[.026,.019,.032,.048][stat("Weapon")];
 }
-const numbers:Enum.KeyCode[]=[key.One,key.Two,key.Three,key.Four];
+const numbers:Enum.KeyCode[]=[key.One,key.Two,key.Three,key.Four,key.Five,key.Six,key.Seven];
 input.InputBegan.Connect((e,busy)=>{
 	if (busy || controls.paused()) return;
 	const k=e.KeyCode;
 	if (k===key.L) hud.ru=!hud.ru;
 	if (k===key.H || k===key.DPadDown) hud.help=!hud.help;
-	if (k===key.V || k===key.DPadLeft) sound.cycle();
-	if (current) return;
+	if (k===key.V || k===key.DPadLeft) {sound.cycle();weapons.volume(sound.volume());}
+	if (current) {
+		if(k===key.N || k===key.ButtonB) {
+			if(stat("Camera")>0) nv=!nv;
+			else hud.say("ОТКРОЙ ПНВ В МЕНЮ U","UNLOCK NIGHT VISION IN U");
+		}
+		return;
+	}
 	if (k===key.U || k===key.DPadUp) {
 		hud.menu=!hud.menu;
+		trigger=false;
 		aim=false;
 		return;
 	}
@@ -145,18 +206,33 @@ input.InputBegan.Connect((e,busy)=>{
 		if (idx>=0) events.FireServer("upgrade",BRANCHES[idx]);
 		return;
 	}
+	if (k===key.E && stat("Stock")===0) {
+		task.delay(.25,()=>{
+			if (input.IsKeyDown(key.E) && !controls.paused() && !current && !hud.menu && stat("Stock")===0)
+				events.FireServer("take");
+		});
+	}
+	if (k===key.K) events.FireServer("weather");
+	if (k===key.J) events.FireServer("clock");
+	const slot=numbers.indexOf(k);
+	if (slot===0 || (slot>=2 && slot<=4)) {
+		const id=slot===0 ? 0 : slot-1;
+		if (unlocked(id,stat("Kills"))) events.FireServer("weapon",id);
+		else hud.say(WEAPONS[id].name+"    /    ОТКРОЕТСЯ НА УР. "+WEAPONS[id].level,WEAPONS[id].name+"    /    REQUIRES LV. "+WEAPONS[id].level);
+	}
 	if (k===key.Two || k===key.ButtonY) events.FireServer("launch",CFrame.Angles(0,yaw,0).LookVector);
 	if (k===key.R || k===key.ButtonB) events.FireServer("reload");
-	if (e.UserInputType===Enum.UserInputType.MouseButton1 || k===key.ButtonR2) fire();
+	if (e.UserInputType===Enum.UserInputType.MouseButton1 || k===key.ButtonR2) {trigger=true;fire();}
 	if (e.UserInputType===Enum.UserInputType.MouseButton2 || k===key.ButtonL2) aim=true;
 });
 input.InputEnded.Connect(e=>{
+	if (e.UserInputType===Enum.UserInputType.MouseButton1 || e.KeyCode===key.ButtonR2) trigger=false;
 	if (e.UserInputType===Enum.UserInputType.MouseButton2 || e.KeyCode===key.ButtonL2) aim=false;
 });
 input.InputChanged.Connect(e=>{
 	if (e.KeyCode===key.Thumbstick2) stick=new Vector2(e.Position.X,e.Position.Y);
 });
-input.WindowFocusReleased.Connect(()=>{aim=false;stick=Vector2.zero;});
+input.WindowFocusReleased.Connect(()=>{aim=trigger=false;stick=Vector2.zero;});
 input.GamepadDisconnected.Connect(()=>stick=Vector2.zero);
 
 function soldierCamera(camera:Camera, root: BasePart, canLook:boolean, dt:number) {
@@ -169,13 +245,11 @@ function soldierCamera(camera:Camera, root: BasePart, canLook:boolean, dt:number
 	}
 	const course=CFrame.Angles(0,yaw,0);
 	if (!root.Anchored) root.CFrame=course.add(root.Position);
-	const pos=root.Position.add(new Vector3(0,1.52,0));
+	const head=me.Character?.FindFirstChild("Head") as BasePart|undefined;
+	const pos=root.Position.add(new Vector3(0,head?head.Position.Y-root.Position.Y:1.55,0));
 	const look=course.mul(CFrame.Angles(pitch+recoil,0,0));
-	const offset=look.VectorToWorldSpace(new Vector3(aim?1.76:2.55,aim?0.38:1.04,aim?3.6:8.3));
-	const hit=world.Spherecast(pos,0.27,offset,camFilter);
-	const eye=hit?pos.add(offset.Unit.mul(math.max(0,hit.Distance-0.09))):pos.add(offset);
-	camera.CFrame=look.add(eye);
-	camera.FieldOfView+=( (aim?47:72)-camera.FieldOfView )*(1-math.exp(-19*dt));
+	camera.CFrame=look.add(pos);
+	camera.FieldOfView+=((aim?(stat("Weapon")===3?29:51):77)-camera.FieldOfView)*(1-math.exp(-19*dt));
 }
 
 function pilotCamera(camera:Camera, v: View,dt:number,paused:boolean): Readout {
@@ -186,28 +260,12 @@ function pilotCamera(camera:Camera, v: View,dt:number,paused:boolean): Readout {
 	}
 	const tilt=(v.mode==="Angle"?3:15)+trim;
 	const pose=v.pose;
-	let outside=false;
-	if (chase) {
-		const look=pose.LookVector;
-		const flat=new Vector3(look.X,0,look.Z);
-		const fw=flat.Magnitude>0.01 ? flat.Unit : Vector3.zAxis;
-		const shift=fw.mul(-3.3).add(new Vector3(0,1.05,0));
-		const ray=world.Spherecast(pose.Position,0.24,shift,camFilter);
-		const distance=ray ? ray.Distance-0.06 : shift.Magnitude;
-		if (distance>1) {
-			camera.CFrame=CFrame.lookAt(pose.Position.add(shift.Unit.mul(distance)),pose.Position.add(fw.mul(4)));
-			outside=true;
-			v.model.show(pose,dt,v.motors);
-		}
-	}
-	if (!outside) {
-		v.model.hide();
-		camera.CFrame=pose.mul(CFrame.Angles(math.rad(tilt),0,0));
-	}
-	camera.FieldOfView=outside ? 70 : 83;
+	camera.CFrame=pose.mul(CFrame.Angles(math.rad(tilt),0,0));
+	camera.FieldOfView=83;
 	const speed=v.velocity.Magnitude*METRES;
-	sound.update(v.motors,speed,outside,paused,dt);
-	return {mode:v.mode,time:v.ttl,speed:speed*3.6,alt:pose.Position.Y*METRES,tilt,chase:outside};
+	sound.update(v.motors,speed,false,paused,dt);
+	const distance=me.Character?.PrimaryPart?.Position.sub(pose.Position).Magnitude??0;
+	return {mode:v.mode,time:v.ttl,speed:speed*3.6,alt:pose.Position.Y*METRES,tilt,nv,range:math.floor(distance*METRES)};
 }
 
 run.BindToRenderStep("LostSignal",Enum.RenderPriority.Camera.Value+1,dt=>{
@@ -220,9 +278,10 @@ run.BindToRenderStep("LostSignal",Enum.RenderPriority.Camera.Value+1,dt=>{
 	if (!alive) hud.menu=false;
 	if (avatar && avatar!==character && root) {
 		character=avatar;
-		camFilter.FilterDescendantsInstances=[avatar];
+		localParts=avatar.GetDescendants().filter((o):o is BasePart=>o.IsA("BasePart"));
+		avatar.DescendantAdded.Connect(o=>{if(avatar===character && o.IsA("BasePart")) localParts.push(o);});
 		yaw=math.rad((me.GetAttribute("Heading") as number)??0);
-		pitch=-0.065;
+		pitch=-0.028;
 		aim=false;
 	}
 	const paused=controls.paused();
@@ -236,17 +295,37 @@ run.BindToRenderStep("LostSignal",Enum.RenderPriority.Camera.Value+1,dt=>{
 		v.pose=v.pose.Lerp(goal,1-math.exp(-45*dt));
 		if (owner!==me.UserId) v.model.show(v.pose,dt,v.motors);
 	}
+	const now=world.GetServerTimeNow();
+	updateObservers(now);
+	const reload=alive && !current ? reloadState(me,now) : undefined;
+	weapons.reload(me,stat("Weapon"),reload);
 	let readings: Readout|undefined;
-	if (current && alive) readings=pilotCamera(camera,current,dt,paused);
+	const ready=current && alive && time()>=wearing;
+	for (const item of localParts) {
+		if (item.Parent) item.LocalTransparencyModifier=ready ? 0 : 1;
+	}
+	first.night(camera,!!ready && nv);
+	if (current && ready) {
+		first.hide();
+		readings=pilotCamera(camera,current,dt,paused);
+	}
 	else {
-		if (root && alive) soldierCamera(camera,root,locked,dt);
+		if (root && alive) {
+			soldierCamera(camera,root,locked && !current,dt);
+			if (current) first.suitUp(camera,math.clamp(1-(wearing-time())/.85,0,1));
+			else {
+				const id=stat("Weapon");
+				if (trigger && locked && WEAPONS[id].auto) fire();
+				first.show(camera,id,aim,reload?.motion,root.AssemblyLinearVelocity.Magnitude,recoil,dt);
+			}
+		} else first.hide();
 		sound.update(idle,0,false,true,dt);
 	}
 	if (shake>0.001) camera.CFrame=camera.CFrame.mul(CFrame.Angles((math.random()-0.5)*shake,(math.random()-0.5)*shake,0));
 	shake*=math.exp(-9*dt);
 	recoil*=math.exp(-16*dt);
 	camera.Focus=camera.CFrame.mul(new CFrame(0,0,-36));
-	hud.draw(camera,hum,readings,sound.volume());
+	hud.draw(camera,hum,readings,sound.volume(),reload?.t);
 });
-script.Destroying.Connect(()=>{sound.destroy();input.MouseBehavior=Enum.MouseBehavior.Default;input.MouseIconEnabled=true;});
+script.Destroying.Connect(()=>{sound.destroy();weapons.destroy();input.MouseBehavior=Enum.MouseBehavior.Default;input.MouseIconEnabled=true;});
 print("[Lost Signal] Soldier ready");

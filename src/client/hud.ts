@@ -1,4 +1,4 @@
-import { BRANCHES, magazine, battery, health, movement, Branch, MAX_RANK } from "../shared/combat";
+import { BRANCHES, magazine, battery, health, movement, Branch, cap, boost, signal, WEAPONS } from "../shared/combat";
 
 const me=game.GetService("Players").LocalPlayer;
 const world=game.GetService("Workspace");
@@ -43,9 +43,17 @@ function tap(parent: Instance, fn:()=>void) {
 function slot(parent: Instance, x: number, title: string) {
 	const panel=rect(parent,x,0,139,62,ink,0.12);
 	const bar=rect(panel,0,0,139,3,orange);
-	label(panel,12,8,90,20,13,dim).Text=title;
+	const name=label(panel,12,8,90,20,13,dim);
+	name.Text=title;
 	const value=label(panel,12,26,118,29,21);
+	let longGun:Frame|undefined;
 	if(x===0) {
+		longGun=rect(panel,0,0,139,62,ink,1);
+		rect(longGun,73,18,24,3,pale);
+		rect(longGun,85,16,9,7,pale);
+		rect(longGun,97,21,6,13,pale).Rotation=12;
+		rect(longGun,104,11,9,6,pale);
+		rect(longGun,120,18,7,10,pale);
 		rect(panel,89,16,36,7,pale);
 		rect(panel,91,21,9,16,pale).Rotation=12;
 		rect(panel,100,23,9,4,pale);
@@ -54,7 +62,7 @@ function slot(parent: Instance, x: number, title: string) {
 		for (const dx of [87,117]) for(const dy of [13,34]) rect(panel,dx,dy,11,3,pale);
 		rect(panel,102,18,10,15,pale);
 	}
-	return {panel,bar,value};
+	return {panel,bar,value,name,longGun};
 }
 
 export interface Readout {
@@ -63,7 +71,8 @@ export interface Readout {
 	speed:number;
 	alt:number;
 	tilt:number;
-	chase:boolean;
+	nv:boolean;
+	range:number;
 }
 export class Hud {
 	public ru=true;
@@ -92,10 +101,15 @@ export class Hud {
 	private marker=rect(this.screen,0,0,142,28,ink,0.13,0.5,0.5);
 	private cache=label(this.marker,0,0,142,28,13,mint,true);
 	private menuLayer=rect(this.screen,0,0,0,0,ink,0.38);
-	private sheet=rect(this.menuLayer,0,0,460,370,ink,0.02,0.5,0.5);
+	private sheet=rect(this.menuLayer,0,0,460,535,ink,0.02,0.5,0.5);
+	private arsenal=rect(this.menuLayer,337,0,196,535,ink,0.01,0.5,0.5);
+	private guns=new Array<TextLabel>();
+	private details=new Array<TextLabel>();
+	private arTitle=label(this.arsenal,16,14,174,36,19,mint);
+	private shortcut=label(this.arsenal,16,362,173,152,13,dim);
 	private title=label(this.sheet,23,14,390,36,21);
 	private balance=label(this.sheet,23,54,420,21,14,orange);
-	private foot=label(this.sheet,22,331,420,23,12,dim);
+	private foot=label(this.sheet,22,497,420,23,12,dim);
 	private rows=new Array<{bar:Frame;text:TextLabel;detail:TextLabel;price:TextLabel}>();
 	private scales=new Array<UIScale>();
 	private until=0;
@@ -105,11 +119,20 @@ export class Hud {
 
 	public constructor(upgrade:(b:Branch)=>void) {
 		this.screen.Name="LostSignal";
+		this.screen.ZIndexBehavior=Enum.ZIndexBehavior.Sibling;
 		this.screen.IgnoreGuiInset=true;
 		this.screen.ResetOnSpawn=false;
 		this.screen.AutoLocalize=false;
 		this.menuLayer.Size=UDim2.fromScale(1,1);
 		this.menuLayer.Visible=false;
+		rect(this.arsenal,0,0,196,4,mint);
+		WEAPONS.forEach((g,i)=>{
+			const gun=label(this.arsenal,16,76+69*i,168,24,17);
+			gun.Text="["+(i===0?1:i+2)+"]    "+g.name;
+			this.guns.push(gun);
+			this.details.push(label(this.arsenal,16,101+69*i,168,21,13,dim));
+			rect(this.arsenal,16,133+69*i,160,1,muted);
+		});
 		this.sheet.Name="Upgrades";
 		this.marker.Name="CacheMarker";
 		this.note.Name="Notice";
@@ -124,7 +147,7 @@ export class Hud {
 		rect(this.heading,0,0,4,53,orange);
 		rect(this.vital,12,18,16,5,mint);
 		rect(this.vital,18,12,5,17,mint);
-		rect(this.vital,13,42,168,7,muted).ZIndex=0;
+		rect(this.vital,13,42,168,7,muted);
 		this.hpLine.ZIndex=2;
 		tap(this.bank,()=>{if(!me.GetAttribute("Piloting")) this.menu=!this.menu;});
 		for (const sign of [-1,1]) {
@@ -150,7 +173,7 @@ export class Hud {
 			this.rows.push({bar,text,price,detail});
 			tap(row,()=>upgrade(b));
 		});
-		for (const panel of [this.heading,this.bank,this.vital,this.inventory,this.hints,this.console,this.sheet,this.message]) {
+		for (const panel of [this.heading,this.bank,this.vital,this.inventory,this.hints,this.console,this.sheet,this.arsenal,this.message]) {
 			const scale=new Instance("UIScale",panel);
 			this.scales.push(scale);
 		}
@@ -170,13 +193,34 @@ export class Hud {
 		this.balance.Text=(this.ru?"Доступно очков   ":"Points available   ")+free;
 		this.foot.Text=me.GetAttribute("SessionOnly") ? (this.ru?"Тренировка   /   Прогресс до выхода":"Practice   /   Session progress only") :
 			(this.ru?"Одно устранение даёт одно очко":"Earn one point per elimination");
-		const titles=this.ru?["Пистолет","FPV-дрон","Броня","Бег"]:["Pistol","FPV drone","Armor","Running"];
-		const captions=this.ru?["Патронов","Секунд полёта","Здоровье","Скорость"]:["Magazine","Flight time (s)","Health","Speed"];
-		const values=[magazine,battery,health,movement];
+		this.arTitle.Text=this.ru?"АРСЕНАЛ":"ARSENAL";
+		this.shortcut.Text=this.ru?`2   Запуск FPV
+N   Ночное зрение
+V   Громкость
+L   English
+
+Одиночная игра
+K   Сезон   J   Время`:`2   Launch FPV
+N   Night vision
+V   Volume
+L   Русский
+
+Solo controls
+K   Season   J   Time`;
+		WEAPONS.forEach((gun,i)=>{
+			const ready=stat("Kills")+1>=gun.level;
+			this.guns[i].TextColor3=ready?mint:dim;
+			this.details[i].Text=ready?(gun.auto?(this.ru?"Автомат":"Automatic"):(this.ru?"Одиночный":"Semi-auto"))+"    /    "+gun.damage:
+				(this.ru?"С уровня ":"Unlock at Lv. ")+gun.level;
+		});
+		const titles=this.ru?["Оружие","Аккумулятор","Скорость FPV","Дальность FPV","Камера FPV","Броня","Бег"]:["Weapons","Battery","FPV speed","FPV range","FPV camera","Armor","Running"];
+		const captions=this.ru?["Магазин","Полёт, с","Мощность, %","Сигнал, м","","Здоровье","Скорость"]:["Magazine","Flight time (s)","Power (%)","Link (m)","","Health","Speed"];
+		const values=[(r:number)=>magazine(r,stat("Weapon")),battery,(r:number)=>math.round(boost(r)*100),signal,capNumber,health,movement];
+		function capNumber(r:number) { return r; }
 		BRANCHES.forEach((b,i)=>{
-			const row=this.rows[i], rank=stat(b),max=rank===MAX_RANK;
-			row.text.Text=(i+1)+"    "+titles[i]+"     "+rank+" / "+MAX_RANK;
-			row.detail.Text=captions[i]+"    "+values[i](rank)+(max?"":"   →   "+values[i](rank+1));
+			const row=this.rows[i], rank=stat(b),max=rank===cap(b);
+			row.text.Text=(i+1)+"    "+titles[i]+"     "+rank+" / "+cap(b);
+			row.detail.Text=b==="Camera"?(this.ru?"Ночное зрение   [N]":"Night vision   [N]"):captions[i]+"    "+values[i](rank)+(max?"":"   →   "+values[i](rank+1));
 			row.price.Text=max?"MAX":this.ru?"+ 1 ур.":"+ 1 LV";
 			row.bar.BackgroundColor3=row.price.TextColor3=max?mint:free>0?orange:dim;
 		});
@@ -201,9 +245,10 @@ export class Hud {
 			const d=root.Position.sub(box.Position).Magnitude;
 			if (d<best && avail) {best=d;target=box;}
 		}
-		if (flying || !alive || !target || this.menu || (stock>0 && best>32) || (stock===0 && best<=9)) return;
+		if (flying || !alive || !target || this.menu || (stock>0 && best>32)) return;
 		const v=camera.ViewportSize;
-		const [pos]=camera.WorldToViewportPoint(target.Position.add(new Vector3(0,4.4,0)));
+		const [pos,onScreen]=camera.WorldToViewportPoint(target.Position.add(new Vector3(0,4.4,0)));
+		if (stock===0 && best<=9 && onScreen) return;
 		let x=pos.X,y=pos.Y;
 		if (pos.Z<=0) {
 			x=camera.CFrame.PointToObjectSpace(target.Position).X<0?0:v.X;
@@ -214,7 +259,7 @@ export class Hud {
 		this.marker.Position=UDim2.fromOffset(math.clamp(x,76,math.max(76,v.X-76)),math.clamp(y,116,math.max(116,v.Y-135)));
 		this.cache.Text=(x<76?"◀  ":"")+(this.ru?"ЯЩИК":"CACHE")+"  +2    "+math.ceil(best*0.28)+(this.ru?" м":" m")+(x>v.X-76?"  ▶":"");
 	}
-	public draw(camera: Camera,hum: Humanoid|undefined,drone: Readout|undefined,volume:number) {
+	public draw(camera: Camera,hum: Humanoid|undefined,drone: Readout|undefined,volume:number,reload?:number) {
 		const now=time();
 		this.center.Rotation=this.flash>now?45:0;
 		this.menuLayer.Visible=this.menu;
@@ -224,8 +269,13 @@ export class Hud {
 		const hp=hum?math.ceil(hum.Health):0,maxHp=hum?hum.MaxHealth:100;
 		const ratio=math.clamp(math.min(camera.ViewportSize.X/936,camera.ViewportSize.Y/590),0.56,1.15);
 		for(const s of this.scales) s.Scale=ratio;
+		this.sheet.Position=new UDim2(.5,-104*ratio,.5,10);
+		this.arsenal.Position=new UDim2(.5,134*ratio+98*ratio,.5,10);
+		const gun=stat("Weapon");
+		this.pistol.name.Text=(gun===0?1:gun+2)+"    "+WEAPONS[gun].name;
 		const ammo=stat("Ammo"),stock=stat("Stock"),kills=stat("Kills");
-		this.sector.Text=this.ru?"ДОК 17   /   БОЙ":"DOCK 17   /   FFA";
+		const winter=world.GetAttribute("Winter");
+		this.sector.Text=this.ru?(winter?"ПОСАДКА   /   ЗИМА":"ПОСАДКА   /   ЛЕТО"):(winter?"GROVE   /   WINTER":"GROVE   /   SUMMER");
 		this.level.Text=(this.ru?"УР. ":"LV. ")+(kills+1)+(this.ru?"     УСТРАНЕНО  ":"     KILLS  ")+kills;
 		this.bankText.Text=this.ru?"U    УЛУЧШЕНИЯ   "+stat("Points"):"U    UPGRADES   "+stat("Points");
 		this.bank.Visible=!drone;
@@ -233,19 +283,21 @@ export class Hud {
 		this.hpLine.BackgroundColor3=hp<35?red:mint;
 		this.hpLine.Size=UDim2.fromOffset(168*math.clamp(hp/maxHp,0,1),7);
 		this.pistol.bar.BackgroundColor3=drone?muted:orange;
+		this.pistol.longGun!.Visible=gun!==0;
+		this.pistol.bar.Size=UDim2.fromOffset(139*(reload??1),3);
 		this.fpv.bar.BackgroundColor3=drone?mint:muted;
 		this.fpv.value.TextColor3=stock===0?red:mint;
 		this.fpv.value.Text=stock+" / 2";
-		this.pistol.value.Text=me.GetAttribute("Reloading")?"•••":ammo+" / "+magazine(stat("Pistol"));
+		this.pistol.value.Text=reload!==undefined?"•••":ammo+" / "+magazine(stat("Pistol"),gun);
 		this.console.Visible=!!drone;
 		this.inventory.Visible=!drone;
-		this.center.Visible=alive && !this.menu;
-		this.hints.Visible=this.help && alive;
-		this.keys.Text=drone?(this.ru?"WASD наклон   Q/E курс   Space/Shift высота   M режим   C вид   X выход":"WASD tilt   Q/E yaw   Space/Shift lift   M mode   C camera   X exit")
+		this.center.Visible=alive && !this.menu && reload===undefined;
+		this.hints.Visible=this.help && alive && reload===undefined;
+		this.keys.Text=drone?(this.ru?"WASD наклон   Q/E курс   Space/Shift высота   M режим   N ПНВ   X выход":"WASD tilt   Q/E yaw   Space/Shift lift   M mode   N NV   X exit")
 			:(this.ru?"ЛКМ огонь     ПКМ прицел     R перезарядка     2 запуск FPV     H скрыть":"LMB fire     RMB aim     R reload     2 launch FPV     H hide");
 		if (drone) {
 			this.data.Text=drone.mode.upper()+"    "+math.ceil(drone.time)+" s    "+math.round(drone.speed)+" km/h    "+math.floor(drone.alt)+" m";
-			this.data2.Text=(drone.chase?"CHASE":"FPV   "+drone.tilt+"°")+"      V  "+math.round(volume*100)+"%     [ ]  "+(this.ru?"КАМЕРА":"CAMERA");
+			this.data2.Text=(drone.nv?"NV   ":"FPV   ")+drone.tilt+"°      V  "+math.round(volume*100)+"%      "+drone.range+" / "+signal(stat("Range"))+" m";
 		}
 		const empty=stock===0 && !drone;
 		this.message.Visible=!alive || this.until>now || empty;

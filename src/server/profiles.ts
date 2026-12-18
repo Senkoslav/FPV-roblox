@@ -1,4 +1,4 @@
-import { BRANCHES, fresh, points, Progress } from "../shared/combat";
+import { BRANCHES, cap, fresh, points, Progress } from "../shared/combat";
 
 const offline = game.GetService("RunService").IsStudio() || game.GameId === 0;
 const storage = offline ? undefined : game.GetService("DataStoreService").GetDataStore("Dock17_Progress_1");
@@ -11,7 +11,7 @@ function decode(raw: unknown) {
 		return typeIs(v,"number") && v>=0 && v<=limit ? math.floor(v) : 0;
 	}
 	out.Kills=value(record.Kills,1e9);
-	for(const b of BRANCHES) out[b]=math.min(points(out),value(record[b],3));
+	for(const b of BRANCHES) out[b]=math.min(points(out),value(record[b],cap(b)));
 	return out;
 }
 
@@ -57,7 +57,9 @@ export class Profile {
 				const merged=table.clone(snapshot);
 				merged.Kills=math.max(old.Kills,snapshot.Kills);
 				for (const b of BRANCHES) merged[b]=math.max(old[b],snapshot[b]);
-				if (merged.Armor+merged.Boots+merged.Drone+merged.Pistol>merged.Kills) return $tuple(old);
+				let spent=0;
+				for(const b of BRANCHES) spent+=merged[b];
+				if (spent>merged.Kills) return $tuple(old);
 				return $tuple(merged,[this.player.UserId]);
 			}));
 			if (ok) {this.lastSaved=rev;break;}

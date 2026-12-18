@@ -5,7 +5,7 @@
     "Workspace": {
       "$className": "Workspace",
       "$properties": { "StreamingEnabled": false, "Gravity": 196.2 },
-      "Dock17": { "$path": "build/Dock17.model.json" }
+      "Front": { "$path": "build/Front.model.json" }
     },
     "MaterialService": {
       "$className": "MaterialService",
@@ -17,7 +17,7 @@
         "Technology": "Future",
         "LightingStyle": "Realistic",
         "PrioritizeLightingQuality": true,
-        "TimeOfDay": "17:33:00",
+        "TimeOfDay": "16:10:00",
         "Brightness": 2.85,
         "GeographicLatitude": -29,
         "GlobalShadows": true,

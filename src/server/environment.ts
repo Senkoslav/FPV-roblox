@@ -1,51 +1,62 @@
-const world = game.GetService("Workspace");
+const world=game.GetService("Workspace");
+const lighting=game.GetService("Lighting");
+const land=world.Terrain;
+const climate = new Map<BasePart,{color:Color3; material:Enum.Material}>();
+const haze=lighting.FindFirstChildOfClass("Atmosphere")!;
+const clouds=new Instance("Clouds");
+const trenches=[
+	[-192,52,68,0],[-52,192,-88,0],[-121,-67,-60,1],[105,152,132,0],
+];
 
-// Terrain and wind are created once on the server. Drainage and paint remain editable in Studio.
-export function harbour() {
-	const terrain = world.Terrain;
-	world.GlobalWind = new Vector3(12, 0, -4);
-	terrain.WaterColor = Color3.fromRGB(28, 73, 83);
-	terrain.WaterReflectance = 0.63;
-	terrain.WaterTransparency = 0.34;
-	terrain.WaterWaveSize = 0.16;
-	terrain.WaterWaveSpeed = 9;
-	// Waterline at -4 studs. Keep the four-stud grid edges beneath the solid quay.
-	for (const side of [-1, 1]) {
-		terrain.FillBlock(new CFrame(0, -12, side * 652), new Vector3(2048, 16, 744), Enum.Material.Water);
-		terrain.FillBlock(new CFrame(side * 662, -12, 0), new Vector3(724, 16, 560), Enum.Material.Water);
+export function season(winter: boolean) {
+	world.SetAttribute("Winter",winter);
+	const surface=winter?Enum.Material.Snow:Enum.Material.Grass;
+	land.FillBlock(new CFrame(0,-16,0),new Vector3(1280,28,1280),surface);
+	// Expose soil on cut faces, with a snow/grass cap.
+	land.FillBlock(new CFrame(0,-12,0),new Vector3(760,16,760),Enum.Material.Ground);
+	for (const [lo,hi,n,turn] of trenches) {
+		const mid=(lo+hi)/2;
+		const pose=turn ? new CFrame(n,-4,mid) : new CFrame(mid,-4,n);
+		const size=turn ? new Vector3(12,12,hi-lo) : new Vector3(hi-lo,12,12);
+		land.FillBlock(pose,size,Enum.Material.Air);
 	}
-	const clouds = new Instance("Clouds");
-	clouds.Cover = 0.49;
-	clouds.Density = 0.41;
-	clouds.Color = Color3.fromRGB(239, 228, 216);
-	clouds.Parent = terrain;
-
-	for (const stack of world.WaitForChild("Dock17").GetChildren()) {
-		if (stack.Name !== "Stack") continue;
-		const outlet = stack.FindFirstChild("Outlet");
-		if (!outlet || !outlet.IsA("BasePart")) continue;
-		const steam = new Instance("ParticleEmitter");
-		steam.Name = "Steam";
-		steam.Texture = "rbxasset://textures/particles/smoke_main.dds";
-		steam.EmissionDirection = Enum.NormalId.Top;
-		steam.SpreadAngle = new Vector2(8, 8);
-		steam.Rate = 4;
-		steam.Lifetime = new NumberRange(8, 12);
-		steam.Speed = new NumberRange(7, 10);
-		steam.Rotation = new NumberRange(-180, 180);
-		steam.RotSpeed = new NumberRange(-15, 15);
-		steam.Drag = 0.37;
-		steam.WindAffectsDrag = true;
-		steam.Acceleration = new Vector3(0, 1.8, 0);
-		steam.LightInfluence = 0.62;
-		steam.Color = new ColorSequence(Color3.fromRGB(182, 183, 181), Color3.fromRGB(237, 232, 223));
-		steam.Size = new NumberSequence(9, 44);
-		steam.Transparency = new NumberSequence([
-			new NumberSequenceKeypoint(0, 0.94),
-			new NumberSequenceKeypoint(0.08, 0.72),
-			new NumberSequenceKeypoint(0.46, 0.86),
-			new NumberSequenceKeypoint(1, 1),
-		]);
-		steam.Parent = outlet;
+	for (const [x,z,r] of [[-94,17,14],[-33,131,12],[79,-121,13],[-129,-41,18],[62,84,10],[-45,-140,17],[137,11,14]]) {
+		land.FillBall(new Vector3(x,-r+1,z),r,Enum.Material.Ground);
+		land.FillBall(new Vector3(x,r*0.49,z),r*0.83,Enum.Material.Air);
 	}
+	for (const [part,base] of climate) {
+		const tree=part.Name==="Leaves" || part.Name==="Brush";
+		part.Color=winter ? (tree?Color3.fromRGB(191,205,202):Color3.fromRGB(201,211,220)) : base.color;
+		part.Material=winter?Enum.Material.Snow:base.material;
+	}
+	clouds.Cover=winter?0.76:0.43;
+	haze.Density=winter?0.367:0.29;
+	haze.Color=winter?Color3.fromRGB(206,221,236):Color3.fromRGB(243,223,191);
+	if (!world.GetAttribute("Night")) lighting.OutdoorAmbient=winter?Color3.fromRGB(130,152,178):Color3.fromRGB(125,132,145);
+	lighting.ColorShift_Top=winter?Color3.fromRGB(32,45,57):Color3.fromRGB(95,58,27);
+}
+export function landscape(yard:Instance) {
+	world.GlobalWind=new Vector3(11,0,4);
+	land.SetMaterialColor(Enum.Material.Grass,Color3.fromRGB(100,114,64));
+	land.SetMaterialColor(Enum.Material.Ground,Color3.fromRGB(107,83,60));
+	clouds.Color=Color3.fromRGB(238,237,228);
+	clouds.Density=0.5;
+	clouds.Parent=land;
+	for (const item of yard.GetDescendants()) {
+		if (item.Name==="Embers" && item.IsA("BasePart")) {
+			const smoke=new Instance("Smoke");
+			smoke.Opacity=.32;
+			smoke.RiseVelocity=9;
+			smoke.Size=10;
+			smoke.Color=Color3.fromRGB(71,68,64);
+			smoke.Parent=item;
+			const fire=new Instance("Fire");
+			fire.Size=3;
+			fire.Heat=4;
+			fire.Parent=item;
+		}
+		if (item.IsA("BasePart") && (item.Name==="Leaves" || item.Name==="Brush" || item.Name==="Ridge" || item.Name==="Roof" || item.Name==="Sandbag"))
+			climate.set(item,{color:item.Color,material:item.Material});
+	}
+	season(false);
 }
