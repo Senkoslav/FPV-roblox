@@ -1,213 +1,257 @@
-import { Aircraft, METRES } from "../shared/flight";
-import { TimeTrial } from "../shared/course";
+import { BRANCHES, magazine, battery, health, movement, Branch, MAX_RANK } from "../shared/combat";
 
-let ru = game.GetService("LocalizationService").RobloxLocaleId.lower().sub(1, 2) === "ru";
-const tr = (russian: string, english: string) => ru ? russian : english;
-const ice = Color3.fromRGB(102, 255, 222);
-const white = Color3.fromRGB(245, 248, 242);
-const amber = Color3.fromRGB(255, 183, 64);
-const ink = Color3.fromRGB(11, 23, 31);
-const red = Color3.fromRGB(255, 107, 66);
-function clockText(seconds: number) {
-	const n = math.floor(seconds * 100);
-	return string.format("%02d:%02d.%02d", math.floor(n / 6000), math.floor(n / 100) % 60, n % 100);
+const me=game.GetService("Players").LocalPlayer;
+const world=game.GetService("Workspace");
+const ink=Color3.fromHex("10191f"), pale=Color3.fromHex("eef1ec"), mint=Color3.fromHex("73f6cc");
+const orange=Color3.fromHex("ffa14a"), dim=Color3.fromHex("a8b8bf"), red=Color3.fromHex("ff684e");
+const muted=Color3.fromHex("2b3a43");
+export function stat(key: string) {return (me.GetAttribute(key) as number | undefined) ?? 0;}
+
+function rect(parent: Instance,x:number,y:number,w:number,h:number,bg=ink,alpha=0,ax=0,ay=0) {
+	const f=new Instance("Frame");
+	f.Size=UDim2.fromOffset(w,h);
+	f.AnchorPoint=new Vector2(ax,ay);
+	f.Position=new UDim2(ax,x,ay,y);
+	f.BackgroundColor3=bg;
+	f.BorderSizePixel=0;
+	f.BackgroundTransparency=alpha;
+	f.Parent=parent;
+	return f;
+}
+function label(parent: Instance,x:number,y:number,w:number,h:number,size:number,color=pale,center=false) {
+	const t=new Instance("TextLabel");
+	t.Position=UDim2.fromOffset(x,y);
+	t.Size=UDim2.fromOffset(w,h);
+	t.BackgroundTransparency=1;
+	t.TextColor3=color;
+	t.Text="";
+	t.Font=Enum.Font.GothamBold;
+	t.TextSize=size;
+	t.TextXAlignment=center ? Enum.TextXAlignment.Center : Enum.TextXAlignment.Left;
+	t.Parent=parent;
+	return t;
+}
+function tap(parent: Instance, fn:()=>void) {
+	const b=new Instance("TextButton");
+	b.Text="";
+	b.BackgroundTransparency=1;
+	b.Size=UDim2.fromScale(1,1);
+	b.Parent=parent;
+	b.Activated.Connect(fn);
+	return b;
+}
+function slot(parent: Instance, x: number, title: string) {
+	const panel=rect(parent,x,0,139,62,ink,0.12);
+	const bar=rect(panel,0,0,139,3,orange);
+	label(panel,12,8,90,20,13,dim).Text=title;
+	const value=label(panel,12,26,118,29,21);
+	if(x===0) {
+		rect(panel,89,16,36,7,pale);
+		rect(panel,91,21,9,16,pale).Rotation=12;
+		rect(panel,100,23,9,4,pale);
+	} else {
+		for (const r of [-36,36]) rect(panel,89,24,36,3,pale).Rotation=r;
+		for (const dx of [87,117]) for(const dy of [13,34]) rect(panel,dx,dy,11,3,pale);
+		rect(panel,102,18,10,15,pale);
+	}
+	return {panel,bar,value};
 }
 
-function label(parent: Instance, id: string, size: number, x: number, y: number, w: number, h: number, anchor = 0.5) {
-	const text = new Instance("TextLabel");
-	text.Name = id;
-	text.AnchorPoint = new Vector2(anchor, 0.5);
-	text.Position = UDim2.fromOffset(x, y);
-	text.Size = UDim2.fromOffset(w, h);
-	text.BackgroundTransparency = 1;
-	text.Text = "";
-	text.TextSize = size;
-	text.Font = Enum.Font.RobotoMono;
-	text.TextXAlignment = anchor === 0 ? Enum.TextXAlignment.Left : anchor === 1 ? Enum.TextXAlignment.Right : Enum.TextXAlignment.Center;
-	text.TextColor3 = white;
-	text.TextStrokeColor3 = ink;
-	text.TextStrokeTransparency = 0.41;
-	text.Parent = parent;
-	return text;
+export interface Readout {
+	mode:string;
+	time:number;
+	speed:number;
+	alt:number;
+	tilt:number;
+	chase:boolean;
 }
-
-function panel(parent: Instance, id: string, x: number, y: number, w: number, h: number, ax: number, ay: number) {
-	const frame = new Instance("Frame");
-	frame.Name = id;
-	frame.AnchorPoint = new Vector2(ax, ay);
-	frame.Position = new UDim2(ax, x, ay, y);
-	frame.Size = UDim2.fromOffset(w, h);
-	frame.BackgroundColor3 = ink;
-	frame.BackgroundTransparency = 0.27;
-	frame.BorderSizePixel = 0;
-	frame.Parent = parent;
-	const scale = new Instance("UIScale");
-	scale.Parent = frame;
-	return { frame, scale };
-}
-
 export class Hud {
-	private screen = new Instance("ScreenGui");
-	private brand = panel(this.screen, "Identity", 22, 65, 195, 53, 0, 0);
-	private timing = panel(this.screen, "TimeTrial", 0, 65, 224, 65, 0.5, 0);
-	private state = panel(this.screen, "Video", -22, 65, 195, 53, 1, 0);
-	private speed = panel(this.screen, "Speed", 22, -24, 166, 68, 0, 1);
-	private thrust = panel(this.screen, "Power", -22, -24, 166, 68, 1, 1);
-	private tips = panel(this.screen, "Bindings", 0, -24, 568, 62, 0.5, 1);
-	private banner = panel(this.screen, "Notification", 0, 0, 530, 45, 0.5, 0.5);
-	private panels = [this.brand, this.timing, this.state, this.speed, this.thrust, this.tips, this.banner];
-	private timer = label(this.timing.frame, "Time", 28, 112, 21, 220, 32);
-	private record = label(this.timing.frame, "Best", 14, 112, 47, 215, 22);
-	private route = label(this.brand.frame, "Sector", 14, 13, 37, 178, 18, 0);
-	private mode = label(this.state.frame, "Mode", 17, 181, 16, 179, 23, 1);
-	private view = label(this.state.frame, "View", 14, 181, 37, 179, 20, 1);
-	private velocity = label(this.speed.frame, "Velocity", 27, 12, 21, 146, 33, 0);
-	private altitude = label(this.speed.frame, "Elevation", 15, 13, 50, 145, 23, 0);
-	private throttle = label(this.thrust.frame, "Throttle", 19, 151, 22, 145, 27, 1);
-	private audioLevel = 100;
-	private tilt = 9;
-	private bar = new Instance("Frame");
-	private lines = [label(this.tips.frame, "Sticks", 15, 284, 18, 562, 25), label(this.tips.frame, "Commands", 14, 284, 43, 562, 24)];
-	private message = label(this.banner.frame, "Status", 17, 265, 22, 524, 40);
-	private marker = label(this.screen, "Target", 16, 0, 0, 106, 25);
-	private progress = new Array<Frame>();
-	private highlighted = -2;
-	private lastWidth = 0;
-	private refresh = 0;
-	public help = true;
+	public ru=true;
+	public help=true;
+	public menu=false;
+	private screen=new Instance("ScreenGui");
+	private heading=rect(this.screen,18,57,191,53,ink,0.13);
+	private sector=label(this.heading,15,6,171,21,16);
+	private level=label(this.heading,15,28,173,18,12,dim);
+	private bank=rect(this.screen,-18,57,178,42,ink,0.1,1);
+	private bankText=label(this.bank,0,0,178,42,14,orange,true);
+	private vital=rect(this.screen,18,-20,194,61,ink,0.12,0,1);
+	private hp=label(this.vital,38,7,152,28,19);
+	private hpLine=rect(this.vital,13,42,168,7,mint);
+	private inventory=rect(this.screen,-18,-20,283,62,ink,1,1,1);
+	private pistol=slot(this.inventory,0,"1    P-9");
+	private fpv=slot(this.inventory,144,"2    FPV");
+	private hints=rect(this.screen,0,-94,580,31,ink,0.23,0.5,1);
+	private keys=label(this.hints,0,0,580,31,13,pale,true);
+	private console=rect(this.screen,0,-20,400,58,ink,0.15,0.5,1);
+	private data=label(this.console,0,2,400,28,18,mint,true);
+	private data2=label(this.console,0,30,400,22,13,pale,true);
+	private center=rect(this.screen,0,0,40,40,ink,1,0.5,0.5);
+	private message=rect(this.screen,0,116,384,36,ink,0.17,0.5,0);
+	private note=label(this.message,0,0,384,36,15,orange,true);
+	private marker=rect(this.screen,0,0,142,28,ink,0.13,0.5,0.5);
+	private cache=label(this.marker,0,0,142,28,13,mint,true);
+	private menuLayer=rect(this.screen,0,0,0,0,ink,0.38);
+	private sheet=rect(this.menuLayer,0,0,460,370,ink,0.02,0.5,0.5);
+	private title=label(this.sheet,23,14,390,36,21);
+	private balance=label(this.sheet,23,54,420,21,14,orange);
+	private foot=label(this.sheet,22,331,420,23,12,dim);
+	private rows=new Array<{bar:Frame;text:TextLabel;detail:TextLabel;price:TextLabel}>();
+	private scales=new Array<UIScale>();
+	private until=0;
+	private flash=0;
+	private latest="";
+	private refresh=0;
 
-	public constructor(parent: Instance, private readonly gates: BasePart[]) {
-		this.screen.Name = "LostSignal";
-		this.screen.ResetOnSpawn = false;
-		this.screen.IgnoreGuiInset = true;
-		this.screen.AutoLocalize = false;
-		const title = label(this.brand.frame, "Title", 18, 12, 15, 180, 22, 0);
-		title.Text = "LOST SIGNAL";
-		title.Font = Enum.Font.GothamBold;
-		this.mode.TextColor3 = ice;
-		this.record.TextColor3 = ice;
-		this.route.TextColor3 = ice;
-		this.lines[1].TextColor3 = ice;
-		const reticle = label(this.screen, "Sight", 25, 0, 0, 27, 27);
-		reticle.Position = UDim2.fromScale(0.5, 0.5);
-		reticle.Text = "+";
-		this.marker.BackgroundColor3 = ink;
-		this.marker.BackgroundTransparency = 0.14;
-		this.marker.BorderSizePixel = 0;
-		this.marker.TextColor3 = ice;
-		this.banner.frame.Position = UDim2.fromScale(0.5, 0.745);
-		this.bar.BorderSizePixel = 0;
-		this.bar.BackgroundColor3 = ice;
-		this.bar.Position = UDim2.fromOffset(151, 44);
-		this.bar.AnchorPoint = new Vector2(1, 0);
-		this.bar.Parent = this.thrust.frame;
-		for (let i = 0; i < gates.size(); i++) {
-			const tick = new Instance("Frame");
-			const w = 224 / gates.size();
-			tick.Size = UDim2.fromOffset(w - 2, 3);
-			tick.Position = UDim2.fromOffset(w * i, 62);
-			tick.BorderSizePixel = 0;
-			tick.Parent = this.timing.frame;
-			this.progress.push(tick);
-		}
-		this.screen.Parent = parent;
-	}
-
-	public instrumentSettings(tilt: number, volume: number) {
-		this.tilt = math.round(tilt);
-		this.audioLevel = math.round(volume * 100);
-	}
-
-	public changeLanguage() {
-		ru = !ru;
-	}
-
-	private highlight(targetIndex: number, running: boolean) {
-		const state = running ? targetIndex + this.gates.size() : targetIndex;
-		if (state === this.highlighted) return;
-		this.highlighted = state;
-		this.gates.forEach((g, index) => {
-			const active = targetIndex === index;
-			for (const part of g.Parent!.GetChildren()) {
-				if (part.Name === "Strip" && part.IsA("BasePart")) {
-					part.Color = active ? ice : amber;
-					part.Material = active ? Enum.Material.Neon : Enum.Material.SmoothPlastic;
-					const spill = part.FindFirstChildOfClass("SurfaceLight");
-					if (spill) spill.Enabled = active;
-				}
+	public constructor(upgrade:(b:Branch)=>void) {
+		this.screen.Name="LostSignal";
+		this.screen.IgnoreGuiInset=true;
+		this.screen.ResetOnSpawn=false;
+		this.screen.AutoLocalize=false;
+		this.menuLayer.Size=UDim2.fromScale(1,1);
+		this.menuLayer.Visible=false;
+		this.sheet.Name="Upgrades";
+		this.marker.Name="CacheMarker";
+		this.note.Name="Notice";
+		this.cache.Name="Resupply";
+		this.bankText.Name="Progress";
+		this.hp.Name="HP";
+		this.fpv.value.Name="Stock";
+		this.pistol.value.Name="Ammo";
+		this.data.Name="Telemetry";
+		this.note.TextColor3=orange;
+		this.marker.Visible=false;
+		rect(this.heading,0,0,4,53,orange);
+		rect(this.vital,12,18,16,5,mint);
+		rect(this.vital,18,12,5,17,mint);
+		rect(this.vital,13,42,168,7,muted).ZIndex=0;
+		this.hpLine.ZIndex=2;
+		tap(this.bank,()=>{if(!me.GetAttribute("Piloting")) this.menu=!this.menu;});
+		for (const sign of [-1,1]) {
+			for (const horiz of [true,false]) {
+				const x=20+(horiz?sign*11:0), y=20+(horiz?0:sign*11);
+				const w=horiz?8:2,h=horiz?2:8;
+				rect(this.center,x-w/2-1,y-h/2-1,w+2,h+2,ink,0.42);
+				rect(this.center,x-w/2,y-h/2,w,h,pale);
 			}
-			this.progress[index].BackgroundColor3 = active ? ice : running && (targetIndex === 0 || index < targetIndex) ? amber : Color3.fromRGB(81, 92, 96);
+		}
+		rect(this.center,18,18,4,4,orange);
+		rect(this.sheet,0,0,460,4,orange);
+		const close=label(this.sheet,405,12,42,38,22,dim,true);
+		close.Text="×";
+		tap(close,()=>this.menu=false);
+		BRANCHES.forEach((b,i)=>{
+			const row=rect(this.sheet,20,86+i*59,420,53,muted);
+			row.Name=b;
+			const bar=rect(row,0,0,4,53,orange);
+			const text=label(row,17,5,255,23,16);
+			const detail=label(row,17,27,310,19,12,dim);
+			const price=label(row,321,0,96,53,16,orange,true);
+			this.rows.push({bar,text,price,detail});
+			tap(row,()=>upgrade(b));
+		});
+		for (const panel of [this.heading,this.bank,this.vital,this.inventory,this.hints,this.console,this.sheet,this.message]) {
+			const scale=new Instance("UIScale",panel);
+			this.scales.push(scale);
+		}
+		this.screen.Parent=me.WaitForChild("PlayerGui");
+	}
+	public say(ru: string,en: string,t=1.8) {
+		this.latest=this.ru?ru:en;
+		this.until=time()+t;
+	}
+	public hit(amount: number,killed: boolean) {
+		this.flash=time()+0.16;
+		this.say(killed?"ЦЕЛЬ УСТРАНЕНА    +1 ОЧКО":"ПОПАДАНИЕ   −"+amount,killed?"ELIMINATION    +1 POINT":"HIT   −"+amount,killed?2:0.6);
+	}
+	private shop() {
+		const free=stat("Points");
+		this.title.Text=this.ru?"УЛУЧШЕНИЯ":"UPGRADES";
+		this.balance.Text=(this.ru?"Доступно очков   ":"Points available   ")+free;
+		this.foot.Text=me.GetAttribute("SessionOnly") ? (this.ru?"Тренировка   /   Прогресс до выхода":"Practice   /   Session progress only") :
+			(this.ru?"Одно устранение даёт одно очко":"Earn one point per elimination");
+		const titles=this.ru?["Пистолет","FPV-дрон","Броня","Бег"]:["Pistol","FPV drone","Armor","Running"];
+		const captions=this.ru?["Патронов","Секунд полёта","Здоровье","Скорость"]:["Magazine","Flight time (s)","Health","Speed"];
+		const values=[magazine,battery,health,movement];
+		BRANCHES.forEach((b,i)=>{
+			const row=this.rows[i], rank=stat(b),max=rank===MAX_RANK;
+			row.text.Text=(i+1)+"    "+titles[i]+"     "+rank+" / "+MAX_RANK;
+			row.detail.Text=captions[i]+"    "+values[i](rank)+(max?"":"   →   "+values[i](rank+1));
+			row.price.Text=max?"MAX":this.ru?"+ 1 ур.":"+ 1 LV";
+			row.bar.BackgroundColor3=row.price.TextColor3=max?mint:free>0?orange:dim;
 		});
 	}
-
-	private point(camera: Camera, trial: TimeTrial, position: Vector3) {
-		const gate = this.gates[trial.next];
-		const v = camera.ViewportSize;
-		const target = gate.Position;
-		const wrongSide = gate.CFrame.PointToObjectSpace(position).Z < -0.5;
-		const [point] = camera.WorldToViewportPoint(target);
-		const marginY = math.min(v.Y * 0.32, 155);
-		// Project the top edge too, so the distance tag clears the aperture when approaching.
-		const [rim] = camera.WorldToViewportPoint(target.add(gate.CFrame.UpVector.mul(gate.Size.Y / 2 + 2)));
-		const offset = math.clamp(point.Y - rim.Y + 32, 45, v.Y * 0.3 + 45);
-		let x = point.X, y = point.Y - offset;
-		let arrow = "";
-		if (point.Z <= 0.1) {
-			const right = camera.CFrame.PointToObjectSpace(target).X >= 0;
-			x = right ? v.X : 0;
-			y = v.Y * 0.5;
-			arrow = right ? " >" : "< ";
-		} else if (x < 65 || x > v.X - 65) arrow = x < 65 ? "< " : " >";
-		else if (point.Y < 0 || point.Y > v.Y) arrow = point.Y < 0 ? "^ " : "v ";
-		this.marker.Position = UDim2.fromOffset(math.clamp(x, 65, math.max(65, v.X - 65)), math.clamp(y, marginY, v.Y - marginY));
-		this.marker.TextColor3 = wrongSide ? amber : ice;
-		const distance = math.round(target.sub(position).Magnitude * METRES);
-		this.marker.Text = wrongSide ? arrow + tr("ОБЛЕТИ", "GO ROUND") : string.format("%s%02d  %dm", arrow, trial.next + 1, distance);
-	}
-
-	public draw(camera: Camera, drone: Aircraft, trial: TimeTrial, time: number, racing: boolean, chase: boolean, pad: boolean, paused: boolean, ready: boolean, dt: number) {
-		const width = camera.ViewportSize.X;
-		if (width !== this.lastWidth) {
-			this.lastWidth = width;
-			const ratio = math.clamp((width - 100) / 920, 0.52, 1.15);
-			for (const p of this.panels) p.scale.Scale = ratio;
+	private nearest(camera: Camera,stock:number,flying:boolean,alive:boolean) {
+		this.marker.Visible=false;
+		const folder=world.FindFirstChild("Arena")?.FindFirstChild("Supplies");
+		const root=me.Character?.PrimaryPart;
+		if (!root || !folder) return;
+		let best=math.huge;
+		let target:BasePart|undefined;
+		for (const model of folder.GetChildren()) {
+			const box=model.FindFirstChild("Cache") as BasePart | undefined;
+			if (!box) continue;
+			const prompt=box.FindFirstChildOfClass("ProximityPrompt");
+			const avail=box.GetAttribute("ReadyAt")===undefined;
+			if (prompt) {
+				prompt.Enabled=avail && !flying && !this.menu && stock===0 && alive;
+				prompt.ActionText=this.ru?"Взять 2 FPV":"Take 2 FPV";
+				prompt.ObjectText=this.ru?"Снабжение":"Supplies";
+			}
+			const d=root.Position.sub(box.Position).Magnitude;
+			if (d<best && avail) {best=d;target=box;}
 		}
-		this.marker.Visible = racing && !drone.failure;
-		if (this.marker.Visible) this.point(camera, trial, drone.position);
-		this.highlight(racing ? trial.next : -1, trial.started !== undefined);
-		this.timing.frame.Visible = racing;
-		this.tips.frame.Visible = this.help;
-		this.timer.Text = clockText(trial.started !== undefined ? time - trial.started : 0);
-		this.refresh -= dt;
-		if (this.refresh > 0) return;
-		this.refresh = 1 / 20;
-		this.record.Text = tr("РЕКОРД  ", "BEST  ") + (trial.best !== undefined ? clockText(trial.best) : "--:--.--");
-		this.route.Text = racing ? string.format("DOCK 17  /  %02d-%02d", trial.next + 1, this.gates.size()) : "DOCK 17  /  FREE";
-		this.mode.Text = drone.mode.upper() + (chase ? "" : "   " + tostring(this.tilt) + "°");
-		this.view.Text = (pad ? "←" : "V") + tostring(this.audioLevel) + "%  " + (pad ? "→" : "L") + (ru ? " RU  " : " EN  ") + (chase ? tr("СЗАДИ", "CHASE") : "FPV");
-		this.velocity.Text = string.format("%03d ", math.round(drone.velocity.Magnitude * METRES * 3.6)) + tr("км/ч", "km/h");
-		this.altitude.Text = string.format(tr("ВЫС  %.1f м", "ALT  %.1f m"), drone.position.Y * METRES);
-		const throttle = drone.failure ? 0 : drone.throttle();
-		this.throttle.Text = string.format(tr("ТЯГА  %d%%", "THR  %d%%"), math.round(throttle * 100));
-		this.bar.Size = UDim2.fromOffset(136 * throttle, 7);
-		this.lines[0].Text = pad
-			? tr("Левый стик  тяга и курс    Правый  тангаж и крен", "Left  throttle / yaw     Right  pitch / roll")
-			: tr("W S  тангаж    A D  крен    Q E  курс    Space Shift  тяга", "W S  pitch     A D  roll     Q E  yaw     Space Shift  lift");
-		this.lines[1].Text = pad
-			? tr("Y сброс  X режим  B вид  ↑ трасса  LB/RB угол  ← звук  ↓ помощь", "Y reset  X mode  B view  ↑ course  LB/RB tilt  ← sound  ↓ help")
-			: tr("R сброс  M режим  C вид  F трасса  [] угол  V звук  H помощь", "R reset  M mode  C view  F course  [] tilt  V audio  H help");
-		this.message.TextColor3 = drone.failure ? red : ice;
-		if (drone.failure) {
-			const cause = drone.failure === "water" ? tr("ВОДА", "SPLASH") : drone.failure === "range" ? tr("НЕТ СИГНАЛА", "SIGNAL LOST") : tr("АВАРИЯ", "CRASH");
-			this.message.Text = cause + "   /   " + (pad ? "Y" : "R") + tr("  НА СТАРТ", "  RESET");
-		} else if (paused) this.message.Text = tr("ПАУЗА", "PAUSED");
-		else if (ready && drone.mode === "Acro") this.message.Text = tr("ACRO   /   Управляй короткими импульсами", "ACRO   /   Use small, brief stick inputs");
-		else if (ready && racing) this.message.Text = pad
-			? tr("Правый стик вперёд  /  Старт через бирюзовые ворота", "Right stick forward  /  Fly through the cyan gate")
-			: tr("Удерживай W  /  Старт через бирюзовые ворота", "Hold W  /  Fly through the cyan gate");
-		else if (trial.finished !== undefined && time - trial.finished < 3.4) {
-			this.message.Text = tr("КРУГ   ", "LAP   ") + clockText(trial.last!);
-		} else this.message.Text = "";
-		this.banner.frame.Visible = this.message.Text !== "";
+		if (flying || !alive || !target || this.menu || (stock>0 && best>32) || (stock===0 && best<=9)) return;
+		const v=camera.ViewportSize;
+		const [pos]=camera.WorldToViewportPoint(target.Position.add(new Vector3(0,4.4,0)));
+		let x=pos.X,y=pos.Y;
+		if (pos.Z<=0) {
+			x=camera.CFrame.PointToObjectSpace(target.Position).X<0?0:v.X;
+			y=v.Y*0.5;
+		}
+		if (stock>0 && (x<10 || x>v.X-10)) return;
+		this.marker.Visible=true;
+		this.marker.Position=UDim2.fromOffset(math.clamp(x,76,math.max(76,v.X-76)),math.clamp(y,116,math.max(116,v.Y-135)));
+		this.cache.Text=(x<76?"◀  ":"")+(this.ru?"ЯЩИК":"CACHE")+"  +2    "+math.ceil(best*0.28)+(this.ru?" м":" m")+(x>v.X-76?"  ▶":"");
+	}
+	public draw(camera: Camera,hum: Humanoid|undefined,drone: Readout|undefined,volume:number) {
+		const now=time();
+		this.center.Rotation=this.flash>now?45:0;
+		this.menuLayer.Visible=this.menu;
+		if (this.refresh>now) return;
+		this.refresh=now+0.05;
+		const alive=hum!==undefined && hum.Health>0;
+		const hp=hum?math.ceil(hum.Health):0,maxHp=hum?hum.MaxHealth:100;
+		const ratio=math.clamp(math.min(camera.ViewportSize.X/936,camera.ViewportSize.Y/590),0.56,1.15);
+		for(const s of this.scales) s.Scale=ratio;
+		const ammo=stat("Ammo"),stock=stat("Stock"),kills=stat("Kills");
+		this.sector.Text=this.ru?"ДОК 17   /   БОЙ":"DOCK 17   /   FFA";
+		this.level.Text=(this.ru?"УР. ":"LV. ")+(kills+1)+(this.ru?"     УСТРАНЕНО  ":"     KILLS  ")+kills;
+		this.bankText.Text=this.ru?"U    УЛУЧШЕНИЯ   "+stat("Points"):"U    UPGRADES   "+stat("Points");
+		this.bank.Visible=!drone;
+		this.hp.Text=hp+" / "+maxHp;
+		this.hpLine.BackgroundColor3=hp<35?red:mint;
+		this.hpLine.Size=UDim2.fromOffset(168*math.clamp(hp/maxHp,0,1),7);
+		this.pistol.bar.BackgroundColor3=drone?muted:orange;
+		this.fpv.bar.BackgroundColor3=drone?mint:muted;
+		this.fpv.value.TextColor3=stock===0?red:mint;
+		this.fpv.value.Text=stock+" / 2";
+		this.pistol.value.Text=me.GetAttribute("Reloading")?"•••":ammo+" / "+magazine(stat("Pistol"));
+		this.console.Visible=!!drone;
+		this.inventory.Visible=!drone;
+		this.center.Visible=alive && !this.menu;
+		this.hints.Visible=this.help && alive;
+		this.keys.Text=drone?(this.ru?"WASD наклон   Q/E курс   Space/Shift высота   M режим   C вид   X выход":"WASD tilt   Q/E yaw   Space/Shift lift   M mode   C camera   X exit")
+			:(this.ru?"ЛКМ огонь     ПКМ прицел     R перезарядка     2 запуск FPV     H скрыть":"LMB fire     RMB aim     R reload     2 launch FPV     H hide");
+		if (drone) {
+			this.data.Text=drone.mode.upper()+"    "+math.ceil(drone.time)+" s    "+math.round(drone.speed)+" km/h    "+math.floor(drone.alt)+" m";
+			this.data2.Text=(drone.chase?"CHASE":"FPV   "+drone.tilt+"°")+"      V  "+math.round(volume*100)+"%     [ ]  "+(this.ru?"КАМЕРА":"CAMERA");
+		}
+		const empty=stock===0 && !drone;
+		this.message.Visible=!alive || this.until>now || empty;
+		this.note.Text=!alive?(this.ru?"ВОЗРОЖДЕНИЕ…":"RESPAWNING…"):this.until>now?this.latest:
+			(this.ru?"НЕТ ДРОНОВ   /   НАЙДИ ЯЩИК И ЗАЖМИ E":"OUT OF DRONES   /   HOLD E AT A CACHE");
+		this.nearest(camera,stock,drone!==undefined,alive);
+		if (this.menu) this.shop();
 	}
 }

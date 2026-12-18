@@ -4,7 +4,7 @@
     "$className": "DataModel",
     "Workspace": {
       "$className": "Workspace",
-      "$properties": { "StreamingEnabled": false, "Gravity": 35.035714 },
+      "$properties": { "StreamingEnabled": false, "Gravity": 196.2 },
       "Dock17": { "$path": "build/Dock17.model.json" }
     },
     "MaterialService": {
@@ -71,6 +71,7 @@
     "ServerScriptService": { "$className": "ServerScriptService", "TS": { "$path": "out/server" } },
     "StarterPlayer": {
       "$className": "StarterPlayer",
+      "$properties": { "LoadCharacterAppearance": false },
       "StarterPlayerScripts": { "$className": "StarterPlayerScripts", "TS": { "$path": "out/client" } }
     }
   }

@@ -5,17 +5,13 @@ const actions = game.GetService("ContextActionService");
 const gui = game.GetService("GuiService");
 const key = Enum.KeyCode;
 
-export type Action = "reset" | "mode" | "view" | "route" | "help" | "language" | "volume" | "tiltUp" | "tiltDown";
+export type Action = "cancel" | "mode" | "view" | "tiltUp" | "tiltDown";
 const commands = new Map<Enum.KeyCode, Action>([
-	[key.R, "reset"], [key.ButtonY, "reset"],
+	[key.One, "cancel"], [key.X, "cancel"], [key.ButtonY, "cancel"],
 	[key.M, "mode"], [key.ButtonX, "mode"],
 	[key.C, "view"], [key.ButtonB, "view"],
-	[key.F, "route"], [key.DPadUp, "route"],
-	[key.L, "language"], [key.DPadRight, "language"],
-	[key.V, "volume"], [key.DPadLeft, "volume"],
 	[key.LeftBracket, "tiltDown"], [key.ButtonL1, "tiltDown"],
 	[key.RightBracket, "tiltUp"], [key.ButtonR1, "tiltUp"],
-	[key.H, "help"], [key.DPadDown, "help"],
 ]);
 
 export class Controls {
@@ -25,7 +21,25 @@ export class Controls {
 	private focused = true;
 	public gamepad = input.GamepadEnabled && !input.KeyboardEnabled;
 
-	public constructor(command: (action: Action) => void) {
+	public constructor(private command: (action: Action) => void) {
+
+		input.WindowFocusReleased.Connect(() => {
+			this.focused = false;
+			this.clear();
+		});
+		input.WindowFocused.Connect(() => this.focused = true);
+		input.TextBoxFocused.Connect(() => this.clear());
+		input.GamepadDisconnected.Connect(() => {
+			this.gamepad = false;
+			this.clear();
+		});
+		gui.MenuOpened.Connect(() => this.clear());
+	}
+
+	public bind(active: boolean) {
+		this.clear();
+		actions.UnbindAction("Pilot");
+		if (!active) return;
 		const bound: Enum.KeyCode[] = [key.W, key.S, key.A, key.D, key.Q, key.E, key.Space, key.LeftShift, key.Thumbstick1, key.Thumbstick2];
 		commands.forEach((_, code) => bound.push(code));
 		actions.BindActionAtPriority("Pilot", (_, state, event) => {
@@ -40,7 +54,7 @@ export class Controls {
 			} else if (state === Enum.UserInputState.Begin) {
 				this.gamepad = event.UserInputType === Enum.UserInputType.Gamepad1;
 				const action = commands.get(code);
-				if (action) command(action);
+				if (action) this.command(action);
 				else this.held.add(code);
 			} else if (released) {
 				this.held.delete(code);
@@ -48,17 +62,6 @@ export class Controls {
 			return Enum.ContextActionResult.Sink;
 		}, false, Enum.ContextActionPriority.High.Value + 1, ...bound);
 
-		input.WindowFocusReleased.Connect(() => {
-			this.focused = false;
-			this.clear();
-		});
-		input.WindowFocused.Connect(() => this.focused = true);
-		input.TextBoxFocused.Connect(() => this.clear());
-		input.GamepadDisconnected.Connect(() => {
-			this.gamepad = false;
-			this.clear();
-		});
-		gui.MenuOpened.Connect(() => this.clear());
 	}
 
 	public paused() {

@@ -5,15 +5,16 @@ import { resolve } from "node:path";
 const editor = process.env.ROBLOX_STUDIO ?? "/Applications/RobloxStudio.app/Contents/MacOS/RobloxStudio";
 if (!existsSync(editor)) throw new Error("Provide the editor path in ROBLOX_STUDIO.");
 const place = resolve("build/Integration-" + process.pid + ".rbxlx");
-const log = resolve("build/StudioTest.log");
+const multi = process.argv.includes("--multiplayer");
+const log = resolve(multi ? "build/Multiplayer.log" : "build/StudioTest.log");
 rmSync(log, {force:true});
 copyFileSync("build/LostSignal.rbxlx", place);
 const args = [
-  "--task", "RunScript", "--localPlaceFile", place, "--runScriptFile", resolve("tests/studio.luau"),
+  "--task", "RunScript", "--localPlaceFile", place, "--runScriptFile", resolve(multi ? "tests/multiplayer.luau" : "tests/studio.luau"),
   "--outputFile", log, "--quitAfterExecution"
 ];
 if (process.platform === "darwin") args.unshift("--background");
-const child = spawnSync(editor, args, { stdio: "ignore", timeout: 90000 });
+const child = spawnSync(editor, args, { stdio: "ignore", timeout: multi ? 150000 : 90000 });
 if (child.error) throw child.error;
 const result = existsSync(log) ? readFileSync(log, "utf8") : "";
 console.log(result.split(/\r?\n/).filter(line => line.startsWith("PASS:")).join("\n"));

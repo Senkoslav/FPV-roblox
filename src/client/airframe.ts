@@ -69,6 +69,8 @@ export class Airframe {
 		});
 	}
 
+	public destroy() { this.model.Destroy(); }
+
 	public hide() {
 		this.model.Parent = undefined;
 	}
