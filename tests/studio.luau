@@ -62,4 +62,42 @@ for i = 1,120*100 do
 end
 assert(lap.best and lap.best>0 and lap.next==1,"Test pilot missed gate "..(lap.next+1))
 print("PASS: full timed lap with Studio spherecasts",lap.best)
+-- Run the real mixer into a meter, without sending any test audio to the speakers.
+local sound = require(game.StarterPlayer.StarterPlayerScripts.TS.motors).MotorAudio.new(false)
+local meter = Instance.new("AudioAnalyzer",game.SoundService)
+local wire = Instance.new("Wire",meter)
+wire.SourceInstance=sound.bus
+wire.TargetInstance=meter
+local folder = game.SoundService.LS05
+local function listen(speed,ticks)
+	local peak=0
+	for i=1,ticks do
+		sound:update({speed,speed,speed,speed},0,false,false,0.05)
+		task.wait(0.05)
+		peak=math.max(peak,meter.RmsLevel)
+	end
+	return peak
+end
+local peak = listen(0.51,20)
+local idlePitch=folder.Motor1.PlaybackSpeed
+assert(peak>0.00005, "Silent motor mix")
+for i=1,60 do if folder.Motor1.IsReady then break end task.wait(.1) end
+local loaded=folder.Motor1.IsReady
+local climb=listen(0.92,16)
+assert(folder.Motor1.PlaybackSpeed>idlePitch and climb>0.00005)
+sound:update({0.7,0.5,0.3,0.4},20,false,false,0.3)
+assert(folder.Motor1.PlaybackSpeed>folder.Motor3.PlaybackSpeed and folder.Slipstream.Volume>0.1)
+sound:update({0.5,0.5,0.5,0.5},0,false,true,0.02)
+assert(sound.bus.Volume==0)
+sound:cycle()
+sound:cycle()
+listen(0.8,4)
+assert(sound.bus.Volume==0)
+sound:cycle()
+listen(0.6,4)
+listen(0,14)
+assert(sound.bus.Volume==0)
+print("PASS: audio meter, pitch, wind, pause, mute, shutdown. Recording loaded",loaded,"RMS",peak,climb)
+meter:Destroy()
+sound:destroy()
 print("LOST_SIGNAL_STUDIO_OK")

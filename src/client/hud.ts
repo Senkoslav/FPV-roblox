@@ -64,6 +64,8 @@ export class Hud {
 	private velocity = label(this.speed.frame, "Velocity", 27, 12, 21, 146, 33, 0);
 	private altitude = label(this.speed.frame, "Elevation", 15, 13, 50, 145, 23, 0);
 	private throttle = label(this.thrust.frame, "Throttle", 19, 151, 22, 145, 27, 1);
+	private audioLevel = 100;
+	private tilt = 9;
 	private bar = new Instance("Frame");
 	private lines = [label(this.tips.frame, "Sticks", 15, 284, 18, 562, 25), label(this.tips.frame, "Commands", 14, 284, 43, 562, 24)];
 	private message = label(this.banner.frame, "Status", 17, 265, 22, 524, 40);
@@ -109,6 +111,11 @@ export class Hud {
 			this.progress.push(tick);
 		}
 		this.screen.Parent = parent;
+	}
+
+	public instrumentSettings(tilt: number, volume: number) {
+		this.tilt = math.round(tilt);
+		this.audioLevel = math.round(volume * 100);
 	}
 
 	public changeLanguage() {
@@ -171,8 +178,8 @@ export class Hud {
 		this.refresh = 1 / 20;
 		this.record.Text = tr("РЕКОРД  ", "BEST  ") + (trial.best !== undefined ? clockText(trial.best) : "--:--.--");
 		this.route.Text = racing ? string.format("DOCK 17  /  %02d-%02d", trial.next + 1, this.gates.size()) : "DOCK 17  /  FREE";
-		this.mode.Text = drone.mode.upper();
-		this.view.Text = (pad ? "→" : "L") + (ru ? " RU   /   " : " EN   /   ") + (chase ? tr("СЗАДИ", "CHASE") : "FPV");
+		this.mode.Text = drone.mode.upper() + (chase ? "" : "   " + tostring(this.tilt) + "°");
+		this.view.Text = (pad ? "←" : "V") + tostring(this.audioLevel) + "%  " + (pad ? "→" : "L") + (ru ? " RU  " : " EN  ") + (chase ? tr("СЗАДИ", "CHASE") : "FPV");
 		this.velocity.Text = string.format("%03d ", math.round(drone.velocity.Magnitude * METRES * 3.6)) + tr("км/ч", "km/h");
 		this.altitude.Text = string.format(tr("ВЫС  %.1f м", "ALT  %.1f m"), drone.position.Y * METRES);
 		const throttle = drone.failure ? 0 : drone.throttle();
@@ -183,7 +190,7 @@ export class Hud {
 			: tr("W S  тангаж    A D  крен    Q E  курс    Space Shift  тяга", "W S  pitch     A D  roll     Q E  yaw     Space Shift  lift");
 		this.lines[1].Text = pad
 			? tr("Y  сброс    X  режим    B  камера    ↑  трасса    ↓  помощь", "Y  reset    X  mode    B  camera    ↑  course    ↓  help")
-			: tr("R  сброс    M  режим    C  камера    F  трасса    H  помощь", "R  reset    M  mode    C  camera    F  course    H  help");
+			: tr("R сброс   M режим   C вид   F трасса   [] угол   H помощь", "R reset   M mode   C view   F course   [] tilt   H help");
 		this.message.TextColor3 = drone.failure ? red : ice;
 		if (drone.failure) {
 			const cause = drone.failure === "water" ? tr("ВОДА", "SPLASH") : drone.failure === "range" ? tr("НЕТ СИГНАЛА", "SIGNAL LOST") : tr("АВАРИЯ", "CRASH");

@@ -5,13 +5,16 @@ const actions = game.GetService("ContextActionService");
 const gui = game.GetService("GuiService");
 const key = Enum.KeyCode;
 
-export type Action = "reset" | "mode" | "view" | "route" | "help" | "language";
+export type Action = "reset" | "mode" | "view" | "route" | "help" | "language" | "volume" | "tiltUp" | "tiltDown";
 const commands = new Map<Enum.KeyCode, Action>([
 	[key.R, "reset"], [key.ButtonY, "reset"],
 	[key.M, "mode"], [key.ButtonX, "mode"],
 	[key.C, "view"], [key.ButtonB, "view"],
 	[key.F, "route"], [key.DPadUp, "route"],
 	[key.L, "language"], [key.DPadRight, "language"],
+	[key.V, "volume"], [key.DPadLeft, "volume"],
+	[key.LeftBracket, "tiltDown"], [key.ButtonL1, "tiltDown"],
+	[key.RightBracket, "tiltUp"], [key.ButtonR1, "tiltUp"],
 	[key.H, "help"], [key.DPadDown, "help"],
 ]);
 
@@ -78,7 +81,7 @@ export class Controls {
 			pitch: axis(key.W, key.S, this.right.Y, acro ? 0.43 : 1),
 			roll: axis(key.D, key.A, this.right.X, acro ? 0.43 : 1),
 			yaw: axis(key.E, key.Q, this.left.X, acro ? 0.6 : 1),
-			lift: axis(key.Space, key.LeftShift, this.left.Y, acro ? 0.55 : 1),
+			lift: axis(key.Space, key.LeftShift, this.left.Y),
 		};
 	}
 }

@@ -8,7 +8,8 @@ const world = game.GetService("Workspace");
 export class Airframe {
 	private model = new Instance("Model");
 	private rotors = new Array<Part>();
-	private spin = 0;
+	private spin = [0, 0, 0, 0];
+	private discs = new Array<Part>();
 
 	public constructor() {
 		this.model.Name = "LS-05";
@@ -43,20 +44,23 @@ export class Airframe {
 				piece("Motor", new Vector3(0.091, 0.103, 0.103), motor, orange, true);
 				const disc = piece("Blur", new Vector3(0.012, 0.45, 0.45), motor.add(new Vector3(0, 0.06, 0)), alloy, true);
 				disc.Transparency = 0.74;
+				this.discs.push(disc);
 				this.rotors.push(piece("Prop", new Vector3(0.45, 0.012, 0.046), new CFrame(x, 0.088, z), carbon));
 			}
 		}
 	}
 
-	public show(pose: CFrame, dt: number, power: number) {
+	public show(pose: CFrame, dt: number, motors: number[]) {
 		this.model.Parent = world;
 		this.model.PivotTo(pose);
-		this.spin += dt * (20 + 40 * power);
 		this.rotors.forEach((rotor, index) => {
 			const x = index < 2 ? -0.29 : 0.29;
 			const z = index % 2 === 0 ? -0.29 : 0.29;
 			const direction = x * z > 0 ? 1 : -1;
-			rotor.CFrame = pose.mul(new CFrame(x, 0.088, z)).mul(CFrame.Angles(0, this.spin * direction, 0));
+			this.spin[index] = (this.spin[index] + dt * 70 * motors[index]) % (math.pi * 2);
+			this.discs[index].Transparency = 1 - 0.35 * math.sqrt(motors[index]);
+			rotor.Transparency = 0.68 * math.sqrt(motors[index]);
+			rotor.CFrame = pose.mul(new CFrame(x, 0.088, z)).mul(CFrame.Angles(0, this.spin[index] * direction, 0));
 		});
 	}
 

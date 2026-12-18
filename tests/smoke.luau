@@ -74,7 +74,10 @@ check("Right roll accelerates right, right yaw turns right",function()
 	run(drone,input(0,1),120)
 	assert(drone.velocity.X>15)
 	run(drone,input(0,0,1),96)
-	assert(drone.attitude.LookVector.X>0.92)
+	-- Measure yaw in the horizontal plane while the controller banks to brake.
+	local look=drone.attitude.LookVector
+	assert(Vector3.new(look.X,0,look.Z).Unit.X>0.96)
+	assert(drone.attitude.UpVector.X<0)
 end)
 
 check("Acro keeps its bank and Angle restores level",function()
@@ -84,7 +87,59 @@ check("Acro keeps its bank and Angle restores level",function()
 	assert(drone.attitude.UpVector.X>0.55)
 	drone:toggle()
 	run(drone,input(),110)
-	assert(drone.attitude.UpVector.Y>0.999)
+	assert(drone.attitude.UpVector.X < -0.1, "Expected real counter-bank")
+	run(drone,input(),140)
+	assert(drone.attitude.UpVector.Y>0.999 and drone.velocity.Magnitude<0.5)
+end)
+
+check("X mixer uses correct arm pairs, lag and throttle limits",function()
+	local d=flight.Aircraft.new(start,"Acro")
+	local initial=d.motors[1]
+	run(d,input(1),1)
+	assert(d.motors[1]<d.motors[2] and d.motors[3]<d.motors[4])
+	local yaw=flight.Aircraft.new(start,"Acro")
+	run(yaw,input(0,0,1),1)
+	assert(yaw.motors[1]>yaw.motors[2] and yaw.motors[4]>yaw.motors[3])
+	local lift=flight.Aircraft.new(start,"Acro")
+	run(lift,input(0,0,0,1),1)
+	assert(lift.motors[1]>initial and lift.motors[1]<0.75)
+	run(lift,input(0,0,0,1),30)
+	assert(lift:throttle()>0.99)
+	run(lift,input(0,0,0,-1),48)
+	assert(lift:throttle()<0.01)
+end)
+
+check("Ground cushion depends on clearance and orientation",function()
+	local close=flight.Aircraft.new(start,"Acro")
+	local high=flight.Aircraft.new(start,"Acro")
+	close:step(input(),empty,0.12)
+	high:step(input(),empty,4)
+	assert(close.velocity.Y>high.velocity.Y and close.velocity.Y>0.02)
+	local inverted=flight.Aircraft.new(start*CFrame.Angles(math.pi,0,0),"Acro")
+	inverted:step(input(),empty,0.1)
+	near(inverted.velocity.Y,-2*9.81/flight.METRES*dt,0.001)
+end)
+
+check("Mode switch keeps shaft speeds and angular momentum",function()
+	local d=flight.Aircraft.new(start,"Acro")
+	run(d,input(0.8),18)
+	local before=d.attitude.LookVector.Y
+	local motor=d.motors[2]
+	d:toggle()
+	near(d.motors[2],motor,1e-7)
+	run(d,input(),1)
+	assert(d.attitude.LookVector.Y<before)
+end)
+
+check("Repeated flips stay orthonormal, including saturated yaw",function()
+	local d=flight.Aircraft.new(CFrame.new(0,140,0),"Acro")
+	for i=1,480 do
+		d:step(input(1,0.65,0.78,math.sin(i/15)),empty)
+		for _,speed in d.motors do assert(speed>=0 and speed<=1) end
+		near(d.attitude.UpVector.Magnitude,1,1e-4)
+		near(d.attitude.LookVector:Dot(d.attitude.UpVector),0,1e-4)
+		assert(not d.failure)
+	end
 end)
 
 check("Soft contact slides, hard normal impact stops and freezes",function()
@@ -96,6 +151,7 @@ check("Soft contact slides, hard normal impact stops and freezes",function()
 	drone.velocity=Vector3.new(1,-23,0)
 	drone:step(input(),ground)
 	assert(drone.failure=="impact" and drone.velocity.Magnitude==0)
+	for _,speed in drone.motors do assert(speed==0) end
 	local p=drone.position
 	run(drone,input(1),12)
 	assert(drone.position==p)
