@@ -1,7 +1,9 @@
+import { advance, assign, match, credit, resetScore, spawnPoint } from "./objectives";
+import { bindStance, eyes } from "../shared/stance";
 import { Aircraft, STEP, RADIUS, Sticks, METRES } from "../shared/flight";
 import { Loadout, WEAPONS, signal, boost, battery, health, movement, damageAt, upgrade, validAxis } from "../shared/combat";
 import { landscape, season } from "./environment";
-import { buildArena, enablePractice, targets } from "./arena";
+import { buildArena, enablePractice, targets, resetSupplies } from "./arena";
 import { clearPath, launchAt } from "./geometry";
 import { outfit, issue, pilotPose } from "./equipment";
 import { Profile } from "./profiles";
@@ -66,16 +68,26 @@ interface Soldier {
 	pilot?: Flight;
 	lastAction: number;
 	shield: number;
+	standing: number;
+	assists: Map<Player,number>;
 }
 const soldiers = new Map<Player,Soldier>();
 const profiles = new Map<Player,Profile>();
 const drones = new Map<BasePart,Soldier>();
 let serial=0;
+const roster=new Set<Player>();
+function posture(s:Soldier,pose:string) {
+	const low=pose==="Crouch",flat=pose==="Prone";
+	s.player.SetAttribute("Stance",pose);
+	s.hum.HipHeight=math.max(0,s.standing-(low?.92:flat?1.87:0));
+	s.hum.SetStateEnabled(Enum.HumanoidStateType.Jumping,!low && !flat);
+	s.hum.WalkSpeed=movement(s.profile.stats.Boots)*(low?.56:flat?.25:pose==="Sprint"?1.5:1);
+}
 function inventory(s: Soldier) {
 	s.player.SetAttribute("Ammo",s.bag.ammo);
 	s.player.SetAttribute("Weapon",s.bag.weapon);
 	s.tools.guns.forEach((gun,i)=>{
-		if (!gun.Parent && WEAPONS[i].level<=s.profile.stats.Kills+1) gun.Parent=s.tools.pack;
+		if (!gun.Parent && WEAPONS[i].level<=s.profile.stats.Kills+1) s.tools.ensure(i);
 	});
 	s.player.SetAttribute("Stock",s.bag.drones);
 	if (s.bag.reloadEnds>0 && !s.player.GetAttribute("Reloading")) {
@@ -90,7 +102,7 @@ function equipStats(s: Soldier) {
 	const extra=health(stats.Armor)-s.hum.MaxHealth;
 	s.hum.MaxHealth=health(stats.Armor);
 	if (extra>0) s.hum.Health+=extra;
-	s.hum.WalkSpeed=movement(stats.Boots);
+	posture(s,(s.player.GetAttribute("Stance") as string)??"Stand");
 }
 function release(s: Soldier, reason: string) {
 	const f=s.pilot;
@@ -101,7 +113,7 @@ function release(s: Soldier, reason: string) {
 	f.core.Destroy();
 	s.root.Anchored=false;
 	s.player.SetAttribute("Piloting",false);
-	if (s.hum.Health>0 && s.body.Parent) s.hum.EquipTool(s.tools.gun);
+	if (s.hum.Health>0 && s.body.Parent) s.tools.equip(s.bag.weapon);
 	events.FireAllClients("end",s.player.UserId,f.id,reason);
 }
 function damage(attacker: Soldier, model: Model, amount: number) {
@@ -109,13 +121,21 @@ function damage(attacker: Soldier, model: Model, amount: number) {
 	const other=players.GetPlayerFromCharacter(model);
 	const victim=other && soldiers.get(other);
 	if (!victim && model.Parent!==targets) return;
-	if (victim && victim.shield>time()) return;
+	if (victim && (victim.shield>time() || victim.player.Team===attacker.player.Team)) return;
 	const hum=model.FindFirstChildOfClass("Humanoid");
 	if (!hum || hum.Health<=0) return;
 	hum.TakeDamage(amount);
 	const killed=hum.Health<=0;
 	events.FireClient(attacker.player,"hit",amount,killed);
+	if (victim && !killed) victim.assists.set(attacker.player,time());
 	if (killed) {
+		credit(attacker.player,"Frags",25);
+		if (victim) for(const [helper,at] of victim.assists) {
+			if (helper!==attacker.player && helper.Team===attacker.player.Team && helper.Parent && time()-at<=8) {
+				credit(helper,"Assists",10);
+				events.FireClient(helper,"assist");
+			}
+		}
 		attacker.profile.stats.Kills++;
 		attacker.profile.sync();
 		inventory(attacker);
@@ -153,6 +173,7 @@ function startFlight(s: Soldier, heading: Vector3) {
 	const start=launchAt(yard,s.root.CFrame,heading);
 	if (!s.bag.launch(time())) return;
 	s.shield=0;
+	if (s.player.GetAttribute("Stance")==="Sprint") posture(s,"Stand");
 	s.hum.UnequipTools();
 	s.root.Anchored=true;
 	s.player.SetAttribute("Piloting",true);
@@ -179,9 +200,11 @@ function startFlight(s: Soldier, heading: Vector3) {
 }
 function shoot(s: Soldier, target: Vector3) {
 	const head=s.body.FindFirstChild("Head") as BasePart;
-	if (!head || s.tools.gun.Parent!==s.body) return;
-	const aim=target.sub(head.Position);
+	if (!head) return;
+	const origin=eyes(s.root,head,s.body);
+	const aim=target.sub(origin);
 	if (!(aim.Magnitude>0.01 && aim.Magnitude<2000)) return;
+	const gun=s.tools.equip(s.bag.weapon);
 	if (!s.bag.shoot(time())) {
 		if (s.bag.ammo===0 && s.bag.reload(time(),s.profile.stats.Pistol)) inventory(s);
 		return;
@@ -192,20 +215,29 @@ function shoot(s: Soldier, target: Vector3) {
 	filter.FilterDescendantsInstances=[s.body];
 	const weapon=WEAPONS[s.bag.weapon];
 	const range=aim.Unit.mul(weapon.reach);
-	const ray=world.Raycast(head.Position,range,filter);
-	const muzzle=(s.tools.gun.FindFirstChild("Muzzle")??s.tools.gun.FindFirstChild("Barrel")) as BasePart;
-	events.FireAllClients("shot",muzzle.Position,ray ? ray.Position : head.Position.add(range),s.bag.weapon,s.player.UserId);
+	const ray=world.Raycast(origin,range,filter);
+	const muzzle=(gun.FindFirstChild("Muzzle")??gun.FindFirstChild("Barrel")) as BasePart|undefined;
+	events.FireAllClients("shot",muzzle?.Position??origin,ray ? ray.Position : origin.add(range),s.bag.weapon,s.player.UserId);
 	if (!ray) return;
 	const owner=drones.get(ray.Instance);
-	if (owner) { explode(owner); return; }
+	if (owner) { if (owner.player.Team!==s.player.Team) explode(owner); return; }
 	const model=ray.Instance.FindFirstAncestorOfClass("Model");
 	if (model) damage(s,model,ray.Instance.Name==="Head" || ray.Instance.Name==="Helmet" ? math.round(weapon.damage*1.45) : weapon.damage);
 }
 events.OnServerEvent.Connect((player,action,value,vector,lift)=>{
 	const s=soldiers.get(player);
 	if (!s || s.hum.Health<=0 || !s.body.Parent || s.body!==player.Character) return;
+	if (match.phase==="result") return;
 	const now=time();
 	const f=s.pilot;
+	if (action==="stopSprint") {
+		if (!f && player.GetAttribute("Stance")==="Sprint") posture(s,"Stand");
+		return;
+	}
+	if (action==="stance") {
+		if (!f && (value==="Crouch" || value==="Prone" || value==="Stand" || value==="Sprint")) posture(s,value);
+		return;
+	}
 	if (action==="input") {
 		if (!f || value!==f.id || now-f.lastInput<0.012 || !typeIs(vector,"Vector3") ||
 			!validAxis(vector.X) || !validAxis(vector.Y) || !validAxis(vector.Z) || !validAxis(lift)) return;
@@ -227,8 +259,7 @@ events.OnServerEvent.Connect((player,action,value,vector,lift)=>{
 	if (action==="launch" && typeIs(value,"Vector3") && value.Magnitude<=1.05) startFlight(s,value);
 	if (action==="weapon" && typeIs(value,"number") && s.bag.switchTo(value,s.profile.stats.Kills)) {
 		s.hum.UnequipTools();
-		s.tools.gun=s.tools.guns[value];
-		s.hum.EquipTool(s.tools.gun);
+		s.tools.equip(s.bag.weapon);
 		inventory(s);
 	}
 	if (action==="fire" && typeIs(value,"Vector3")) shoot(s,value);
@@ -287,7 +318,7 @@ run.Heartbeat.Connect(dt=>{
 
 const takeNearby=buildArena((player,box)=>{
 	const s=soldiers.get(player);
-	if (!s || s.hum.Health<=0 || s.pilot || s.bag.drones!==0) return false;
+	if (match.phase==="result" || !s || s.hum.Health<=0 || s.pilot || s.bag.drones!==0) return false;
 	if (!clearPath(s.root.Position,box.Position,[s.body,box])) return false;
 	if (!s.bag.replenish(s.root.Position.sub(box.Position).Magnitude,true)) return false;
 	inventory(s);
@@ -295,26 +326,54 @@ const takeNearby=buildArena((player,box)=>{
 	return true;
 });
 enablePractice();
-const spawns=[
-	new Vector3(-94,3.2,123),new Vector3(173,3.2,-127),new Vector3(35,3.2,15),
-	new Vector3(-115,3.2,-139),new Vector3(144,3.2,112),new Vector3(-225,3.2,120),
-];
-let spawnIndex=0;
+function place(player:Player,body:Model) {
+	const spot=spawnPoint(player);
+	player.SetAttribute("Heading",spot.Z<0 ? 180 : 0);
+	body.PivotTo(CFrame.lookAt(spot,spot.add(new Vector3(0,0,spot.Z<0?1:-1))));
+}
+let elapsed=0;
+run.Heartbeat.Connect(dt=>{
+	elapsed+=dt;
+	if (elapsed<.1) return;
+	const units=new Array<Soldier>();
+	for(const [,s] of soldiers) units.push(s);
+	const changed=advance(elapsed,[...roster],units);
+	elapsed=0;
+	if (!changed) return;
+	const result=match.phase==="result";
+	if (!result) {
+		resetSupplies();
+		for (const p of roster) resetScore(p);
+	}
+	for(const s of units) {
+		release(s,"round");
+		s.root.Anchored=result;
+		if (result) continue;
+		s.assists.clear();
+		s.hum.Health=s.hum.MaxHealth;
+		s.shield=time()+2;
+		posture(s,"Stand");
+		s.bag.reset(s.profile.stats.Pistol);
+		s.hum.UnequipTools();
+		s.tools.equip(s.bag.weapon);
+		inventory(s);
+		place(s.player,s.body);
+	}
+});
 function join(player: Player) {
 	if (profiles.has(player)) return;
 	const profile=new Profile(player);
 	profiles.set(player,profile);
-	let index=spawnIndex++%spawns.size();
+	assign(player);
 	function respawn() {
 		if (!player.Parent) return;
-		const spot=spawns[index];
-		player.SetAttribute("Heading",spot.Z<0 ? 180 : 0);
+		player.SetAttribute("Heading",spawnPoint(player).Z<0?180:0);
 		player.LoadCharacterAsync();
 		// Roblox performs the default spawn move after CharacterAdded.
 		const body=player.Character;
 		if (!body || !body.Parent) return;
-		body.PivotTo(CFrame.lookAt(spot,spot.add(new Vector3(0,0,spot.Z<0?1:-1))));
-		index=run.IsStudio() && players.GetPlayers().size()===1 ? 0 : (index+1)%spawns.size();
+		place(player,body);
+		roster.add(player);
 	}
 	player.CharacterAdded.Connect(body=>{
 		const hum=body.WaitForChild("Humanoid") as Humanoid;
@@ -322,12 +381,15 @@ function join(player: Player) {
 		body.WaitForChild("Head");
 		if (body!==player.Character || !player.Parent) return;
 		outfit(body);
+		bindStance(player,body);
+		player.SetAttribute("Stance","Stand");
+		root.Anchored=match.phase==="result";
 		hum.BreakJointsOnDeath=false;
 		hum.AutoRotate=false;
 		const tools=issue(player,hum);
 		const bag=new Loadout();
 		bag.reset(profile.stats.Pistol);
-		const s: Soldier={player,profile,body,hum,tools,root,bag,shield:time()+2,lastAction:-1};
+		const s: Soldier={player,profile,body,hum,tools,root,bag,standing:hum.HipHeight,assists:new Map<Player,number>(),shield:time()+2,lastAction:-1};
 		soldiers.set(player,s);
 		equipStats(s);
 		inventory(s);
@@ -344,11 +406,17 @@ function join(player: Player) {
 		if (s && s.body===body) {release(s,"dead");soldiers.delete(player);}
 	});
 	profile.load();
-	respawn();
+	if (player.Presence===Enum.PlayerPresence.Connected) respawn();
+	else {
+		const ready=player.GetPropertyChangedSignal("Presence").Connect(()=>{
+			if (player.Presence===Enum.PlayerPresence.Connected) {ready.Disconnect();respawn();}
+		});
+	}
 }
 players.PlayerAdded.Connect(join);
 for (const player of players.GetPlayers()) task.spawn(join,player);
 players.PlayerRemoving.Connect(player=>{
+	roster.delete(player);
 	const s=soldiers.get(player);
 	if (s) release(s,"dead");
 	soldiers.delete(player);

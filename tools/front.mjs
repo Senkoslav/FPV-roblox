@@ -39,7 +39,8 @@ function rod(g,a,b,width,color,mat="Wood",props=decorative) {
 }
 function tree(x,z,h,bare=false) {
   const a=range(0,6.28),dx=Math.sin(a)*h*.07,dz=Math.cos(a)*h*.07;
-  const darkBark=pick(["47392f","544235","504336","675444"]);
+  const darkBark=pick(["4b4036","877867","655d50","534940"]);
+  const deciduous=Math.abs(Math.floor(z*37+x*11))%4!==0;
   const th=range(.8,1.7);
   rod(foliage,[x,-2,z],[x+dx,h*.78,z+dz],th,darkBark,"Wood",{});
   for(let i=0;i<3;i++) {
@@ -47,16 +48,27 @@ function tree(x,z,h,bare=false) {
     const xx=x+dx+l*Math.sin(t),zz=z+dz+l*Math.cos(t);
     const yy=h*(.57+i*.16);
     rod(foliage,[x+dx*.7,yy-h*.22,z+dz*.7],[xx,yy,zz],th*.4,darkBark);
+    if(deciduous && Math.abs(x)<225 && Math.abs(z)<196) {
+      // Forks on the nearest trunks stay visible through winter.
+      const ax=xx-(xx-x)*.24, az=zz-(zz-z)*.24;
+      for(const sign of [-1,1]) {
+        const f=t+sign*1.03;
+        rod(foliage,[ax,yy-h*.052,az],[xx+Math.sin(f)*l*.72,yy+h*(sign>0?.116:.072),zz+Math.cos(f)*l*.72],th*.144,darkBark,"Wood",trim);
+      }
+    }
     if(!bare) {
       const d=h*range(.24,.34);
       const tint=pick(["455438","57633d","737849","626b36","4a5833","455635"]);
-      part(foliage,"Leaves",[xx,yy,zz],[d,d*range(.96,1.55),d],
-        tint,"LeafyGrass",0,range(-19,19),{Shape:"Ball",...decorative});
+      const name=deciduous?"CrownLeaves":"Leaves";
+      const cap=part(foliage,name,[xx,yy,zz],[d*1.12,d*range(.48,.84),d*.9],
+        tint,"LeafyGrass",t*57,range(-19,19),decorative);
+      cap.Children=[{Name:"Canopy",ClassName:"SpecialMesh",Properties:{MeshType:"Sphere"}}];
       for (let k=0;k<3;k++) {
-        const az=t+2.09*k,ss=d*(.49+jitter()*.37);
+        const az=t+2.09*k,ss=d*(.43+jitter()*.39);
         const offset=d*(.34+.23*jitter());
-        part(foliage,"Leaves",[xx+offset*Math.sin(az),yy+(jitter()-.35)*d*.91,zz+offset*Math.cos(az)],
-          [ss,ss,ss],tint,"LeafyGrass",0,0,{Shape:"Ball",...trim});
+        const branch=part(foliage,name,[xx+offset*Math.sin(az),yy+(jitter()-.35)*d*.91,zz+offset*Math.cos(az)],
+          [ss*1.35,ss*.73,ss],k===1?"718053":tint,"LeafyGrass",az*57,k*16-14,trim);
+        branch.Children=cap.Children;
       }
     }
   }

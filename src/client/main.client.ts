@@ -1,3 +1,4 @@
+import { bindStance, eyes } from "../shared/stance";
 import { FirstPerson } from "./firstPerson";
 import { METRES, Mode } from "../shared/flight";
 import { BRANCHES, WEAPONS, unlocked } from "../shared/combat";
@@ -27,6 +28,17 @@ const players=game.GetService("Players");
 const observers=new Map<Player,ObserverPose>();
 const fired=new Map<number,number>();
 const rest=handling(0,false);
+function follow(player:Player) {
+	const bind=(body:Model)=>{
+		body.WaitForChild("UpperTorso",5);
+		body.WaitForChild("Head",5);
+		if (body.Parent) bindStance(player,body);
+	};
+	player.CharacterAdded.Connect(bind);
+	if(player.Character) task.spawn(bind,player.Character);
+}
+players.PlayerAdded.Connect(follow);
+for (const p of players.GetPlayers()) follow(p);
 
 function forget(p:Player) {
 	observers.get(p)?.destroy();
@@ -165,6 +177,7 @@ events.OnClientEvent.Connect((action:string,a:unknown,b:unknown,c:unknown,d:numb
 	}
 	if (action==="hit") hud.hit(a as number,b as boolean);
 	if (action==="unlock") hud.say("ДОСТУПНО    "+tostring(a)+"    [ "+tostring(b)+" ]","UNLOCKED    "+tostring(a)+"    [ "+tostring(b)+" ]",3);
+	if (action==="assist") hud.say("ПОМОЩЬ   +10","ASSIST   +10");
 	if (action==="empty") hud.say("НАЙДИ ЯЩИК   /   ЗАЖМИ E","FIND A CACHE   /   HOLD E");
 	if (action==="ground") hud.say("ДЛЯ ЗАПУСКА ВСТАНЬ НА ЗЕМЛЮ","LAND BEFORE DEPLOYING");
 	if (action==="restock") hud.say("ЗАПАС ПОПОЛНЕН    +2 FPV","RESUPPLIED    +2 FPV");
@@ -172,7 +185,7 @@ events.OnClientEvent.Connect((action:string,a:unknown,b:unknown,c:unknown,d:numb
 
 function fire() {
 	const cam=world.CurrentCamera;
-	if (!cam || !me.Character || current || hud.menu) return;
+	if (!cam || !me.Character || current || hud.menu || world.GetAttribute("Phase")==="result") return;
 	if (time()<nextFire || me.GetAttribute("Reloading")) return;
 	nextFire=time()+WEAPONS[stat("Weapon")].interval+.012;
 	const filter=new RaycastParams();
@@ -195,6 +208,7 @@ input.InputBegan.Connect((e,busy)=>{
 		}
 		return;
 	}
+	if(world.GetAttribute("Phase")==="result") return;
 	if (k===key.U || k===key.DPadUp) {
 		hud.menu=!hud.menu;
 		trigger=false;
@@ -212,6 +226,11 @@ input.InputBegan.Connect((e,busy)=>{
 				events.FireServer("take");
 		});
 	}
+	if (k===key.LeftShift || k===key.ButtonL3) events.FireServer("stance","Sprint");
+	if (k===key.C || k===key.Z || k===key.ButtonR3) {
+		const pose=k===key.Z?"Prone":"Crouch";
+		events.FireServer("stance",me.GetAttribute("Stance")===pose?"Stand":pose);
+	}
 	if (k===key.K) events.FireServer("weather");
 	if (k===key.J) events.FireServer("clock");
 	const slot=numbers.indexOf(k);
@@ -225,16 +244,25 @@ input.InputBegan.Connect((e,busy)=>{
 	if (e.UserInputType===Enum.UserInputType.MouseButton1 || k===key.ButtonR2) {trigger=true;fire();}
 	if (e.UserInputType===Enum.UserInputType.MouseButton2 || k===key.ButtonL2) aim=true;
 });
+function stopSprint() {
+	if (!current) events.FireServer("stopSprint");
+}
 input.InputEnded.Connect(e=>{
+	if (e.KeyCode===key.LeftShift || e.KeyCode===key.ButtonL3) stopSprint();
 	if (e.UserInputType===Enum.UserInputType.MouseButton1 || e.KeyCode===key.ButtonR2) trigger=false;
 	if (e.UserInputType===Enum.UserInputType.MouseButton2 || e.KeyCode===key.ButtonL2) aim=false;
 });
 input.InputChanged.Connect(e=>{
 	if (e.KeyCode===key.Thumbstick2) stick=new Vector2(e.Position.X,e.Position.Y);
 });
-input.WindowFocusReleased.Connect(()=>{aim=trigger=false;stick=Vector2.zero;});
+input.WindowFocusReleased.Connect(()=>{stopSprint();aim=trigger=false;stick=Vector2.zero;});
 input.GamepadDisconnected.Connect(()=>stick=Vector2.zero);
 
+me.GetAttributeChangedSignal("Stance").Connect(()=>{
+	const stance=me.GetAttribute("Stance");
+	me.Character?.FindFirstChildOfClass("Humanoid")?.SetStateEnabled(Enum.HumanoidStateType.Jumping,stance!=="Crouch" && stance!=="Prone");
+});
+me.GetAttributeChangedSignal("Heading").Connect(()=>yaw=math.rad(stat("Heading")));
 function soldierCamera(camera:Camera, root: BasePart, canLook:boolean, dt:number) {
 	if (canLook) {
 		const mouse=input.GetMouseDelta();
@@ -246,10 +274,11 @@ function soldierCamera(camera:Camera, root: BasePart, canLook:boolean, dt:number
 	const course=CFrame.Angles(0,yaw,0);
 	if (!root.Anchored) root.CFrame=course.add(root.Position);
 	const head=me.Character?.FindFirstChild("Head") as BasePart|undefined;
-	const pos=root.Position.add(new Vector3(0,head?head.Position.Y-root.Position.Y:1.55,0));
+	const pos=head && me.Character ? eyes(root,head,me.Character) : root.Position.add(new Vector3(0,1.55,0));
+	const sprint=me.GetAttribute("Stance")==="Sprint" && root.AssemblyLinearVelocity.Magnitude>4;
 	const look=course.mul(CFrame.Angles(pitch+recoil,0,0));
 	camera.CFrame=look.add(pos);
-	camera.FieldOfView+=((aim?(stat("Weapon")===3?29:51):77)-camera.FieldOfView)*(1-math.exp(-19*dt));
+	camera.FieldOfView+=((aim?(stat("Weapon")===3?29:51):sprint?84:77)-camera.FieldOfView)*(1-math.exp(-19*dt));
 }
 
 function pilotCamera(camera:Camera, v: View,dt:number,paused:boolean): Readout {
@@ -264,6 +293,7 @@ function pilotCamera(camera:Camera, v: View,dt:number,paused:boolean): Readout {
 	camera.FieldOfView=83;
 	const speed=v.velocity.Magnitude*METRES;
 	sound.update(v.motors,speed,false,paused,dt);
+	if (!paused) sound.warnBattery(v.ttl);
 	const distance=me.Character?.PrimaryPart?.Position.sub(pose.Position).Magnitude??0;
 	return {mode:v.mode,time:v.ttl,speed:speed*3.6,alt:pose.Position.Y*METRES,tilt,nv,range:math.floor(distance*METRES)};
 }
@@ -275,7 +305,8 @@ run.BindToRenderStep("LostSignal",Enum.RenderPriority.Camera.Value+1,dt=>{
 	const hum=avatar?.FindFirstChildOfClass("Humanoid");
 	const root=avatar?.FindFirstChild("HumanoidRootPart") as BasePart|undefined;
 	const alive=hum!==undefined && hum.Health>0;
-	if (!alive) hud.menu=false;
+	const result=world.GetAttribute("Phase")==="result";
+	if (!alive || result) hud.menu=aim=trigger=false;
 	if (avatar && avatar!==character && root) {
 		character=avatar;
 		localParts=avatar.GetDescendants().filter((o):o is BasePart=>o.IsA("BasePart"));
@@ -285,7 +316,7 @@ run.BindToRenderStep("LostSignal",Enum.RenderPriority.Camera.Value+1,dt=>{
 		aim=false;
 	}
 	const paused=controls.paused();
-	const locked=!hud.menu && !paused && alive;
+	const locked=!hud.menu && !paused && alive && !result;
 	input.MouseBehavior=locked?Enum.MouseBehavior.LockCenter:Enum.MouseBehavior.Default;
 	input.MouseIconEnabled=!locked;
 	camera.CameraType=Enum.CameraType.Scriptable;

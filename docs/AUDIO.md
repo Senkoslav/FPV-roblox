@@ -13,9 +13,10 @@
 | Подъём оружия | [Ammo Magazine 2](https://create.roblox.com/store/asset/9113104517) | ProSoundEffects |
 | Затвор | [Gun Slide Pull 1](https://create.roblox.com/store/asset/18806264380) и [Gun Slide Release 1](https://create.roblox.com/store/asset/18806295412) | CBE_Simon |
 | Гильза | [Bullet Casings Drop 4](https://create.roblox.com/store/asset/9113630798) | ProSoundEffects |
+| Низкий заряд | [Electronic Blips](https://create.roblox.com/store/asset/9125531715) | ProSoundEffects |
 | FPV | [Drone Flying Sound Effect](https://create.roblox.com/store/asset/114037851906101) | chaovnhil |
 
-Взрыв и ветер используют встроенные записи Roblox. У моторов есть запасной звук на случай недоступности основной записи.
+Взрыв и ветер используют встроенные записи Roblox. Чужой FPV звучит из точки расположения корпуса, высота тона меняется вместе с оборотами. Сигнал разряда включается на последних восьми секундах, в последние три секунды звучит чаще. У моторов пилота есть запасной звук на случай недоступности основной записи.
 
 Файл `src/client/weaponAudio.ts` задаёт отрезок, громкость, высоту тона и число одновременно звучащих копий каждого эффекта. У стрелка выстрел идёт прямо в микшер. Для других игроков источник расположен в точке выстрела. Звук гильзы слышен только стрелку. Сервер определяет начало и длительность перезарядки. В `src/client/handling.ts` заданы общие моменты движения рук, магазина и затвора.
 

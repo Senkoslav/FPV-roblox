@@ -14,6 +14,9 @@ local function floorAt(z, expected)
 	error("Unexpected terrain at "..z.." expected "..tostring(expected))
 end
 env.landscape(yard)
+assert(workspace.Terrain.Decoration and workspace.Terrain.GrassLength<.3)
+local leaves=yard.Windbreaks:FindFirstChild("CrownLeaves")
+assert(leaves and leaves.Transparency==0)
 assert(math.abs(floorAt(123,Enum.Material.Grass))<.5,"Summer ground too high")
 local floor=floorAt(68,Enum.Material.Ground)
 assert(math.abs(floor+8)<1,"Trench floor "..floor)
@@ -27,6 +30,17 @@ assert(not geometry.clearPath(roof.Position,Vector3.new(34,3,12),{}),"Roof shoul
 env.season(true)
 assert(math.abs(floorAt(123,Enum.Material.Snow))<.5 and workspace:GetAttribute("Winter"))
 assert(math.abs(floorAt(68,Enum.Material.Ground)-floor)<.5)
+assert(leaves.Transparency==1)
+local indoors=workspace:Raycast(Vector3.new(34,8,12),Vector3.new(0,-14,0),terrain)
+assert(indoors and indoors.Material==Enum.Material.Ground and math.abs(indoors.Position.Y)<.5,"Shelter floor")
+local eyes=require(game.ReplicatedStorage.Shared.stance).eyes
+local mock=Instance.new("Model",workspace)
+local root=Instance.new("Part",mock)
+local head=Instance.new("Part",mock)
+root.Position=Vector3.new(15,4,44.9)
+head.Position=Vector3.new(15,4,47.1)
+assert(eyes(root,head,mock).Z<45.5,"Eye camera passed through shelter wall")
+mock:Destroy()
 print("PASS: terrain, seasons, trenches, sky, safe launch and roof obstruction",floor,roof.Position.Y)
 -- Run the real mixer into a meter, without sending any test audio to the speakers.
 local sound = require(game.StarterPlayer.StarterPlayerScripts.TS.motors).MotorAudio.new(false)
@@ -46,6 +60,14 @@ local function listen(speed,ticks)
 end
 local peak = listen(0.51,20)
 local idlePitch=folder.Motor1.PlaybackSpeed
+for i=1,80 do if folder.BatteryAlert.IsReady then break end task.wait(.05) end
+assert(folder.BatteryAlert.IsReady,"Battery cue unavailable")
+sound:warnBattery(20)
+assert(not folder.BatteryAlert.IsPlaying)
+sound:warnBattery(7)
+task.wait(.045)
+assert(folder.BatteryAlert.IsPlaying,"No low battery alert")
+print("PASS: battery alert threshold")
 assert(peak>0.00005, "Silent motor mix")
 for i=1,60 do if folder.Motor1.IsReady then break end task.wait(.1) end
 local loaded=folder.Motor1.IsReady
@@ -89,6 +111,17 @@ local function measure(index,position)
 end
 for index=0,9 do measure(index) end
 measure(2,workspace.CurrentCamera.CFrame.Position+Vector3.new(10,0,-12))
+local remote=require(client.airframe).Airframe.new()
+local pose=workspace.CurrentCamera.CFrame*CFrame.new(0,0,-12)
+remote:show(pose,.016,{.55,.55,.55,.55})
+local deck=workspace["LS-05"].Deck
+local rpm=deck.Rotors.AudioPlayer.PlaybackSpeed
+remote:show(pose,.016,{.85,.85,.85,.85})
+assert(deck.Rotors.AudioPlayer.PlaybackSpeed>rpm)
+task.wait(1.3)
+assert(analyzer.RmsLevel>.00001,"No position-dependent rotor sound")
+remote:destroy()
+print("PASS: remote FPV audio and pitch")
 audio:volume(0)
 assert(audio.bus.Volume==0)
 audio:destroy()

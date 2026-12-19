@@ -1,6 +1,6 @@
 {
   "name": "fpv-lost-signal",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Lost Signal • First-person soldier and FPV multiplayer game for Roblox",
   "private": true,
   "scripts": {
@@ -11,8 +11,8 @@
     "serve": "node tools/run.mjs rojo serve",
     "build": "npm run map && npm run compile && node tools/run.mjs rojo build -o build/LostSignal.rbxlx",
     "test": "npm run build && node tools/run.mjs lune run tests/smoke.luau",
-    "test:multi": "npm run build && node tools/studio-test.mjs --multiplayer",
-    "test:studio": "npm run build && node tools/studio-test.mjs"
+    "test:multi": "node tools/studio-test.mjs --build --multiplayer",
+    "test:studio": "node tools/studio-test.mjs --build"
   },
   "devDependencies": {
     "@rbxts/compiler-types": "3.0.0-types.0",

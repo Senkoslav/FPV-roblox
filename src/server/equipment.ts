@@ -34,6 +34,12 @@ export function outfit(model: Model, training = false) {
 	const add = (name: string, size: Vector3, offset: CFrame, color: Color3, part = chest) =>
 		gear(model, part, name, size, offset, color);
 	const z = chest.Size.Z / 2;
+	const player=game.GetService("Players").GetPlayerFromCharacter(model);
+	if (player) {
+		const band=add("Squad",new Vector3(1.48,.21,1.4),new CFrame(0,.39,0),player.TeamColor.Color,head);
+		const refresh=player.GetPropertyChangedSignal("TeamColor").Connect(()=>band.Color=player.TeamColor.Color);
+		band.Destroying.Once(()=>refresh.Disconnect());
+	}
 	add("Plate carrier",new Vector3(1.95,1.43,0.3),new CFrame(0,-0.05,-z-0.09),olive);
 	add("Pack",new Vector3(1.46,1.65,0.63),new CFrame(0,-0.1,z+0.28),dark);
 	add("Webbing",new Vector3(1.54,0.76,0.39),new CFrame(0,-0.28,z+0.57),olive);
@@ -52,43 +58,61 @@ export function outfit(model: Model, training = false) {
 	add("Lens",new Vector3(1.09,0.15,0.05),new CFrame(0,0.02,-0.69),sand,head).Material=Enum.Material.Glass;
 }
 
+function makeGun(id:number) {
+	const spec=WEAPONS[id];
+	const gun = new Instance("Tool");
+	gun.Name = spec.name;
+	gun.CanBeDropped = false;
+	gun.ManualActivationOnly = true;
+	const handle = new Instance("Part");
+	handle.Name="Handle";
+	handle.Size = new Vector3(0.28,0.82,0.4);
+	handle.Material=Enum.Material.Metal;
+	handle.Color=dark;
+	handle.Massless=true;
+	handle.CanCollide=handle.CanTouch=handle.CanQuery=false;
+	handle.Parent=gun;
+	function movable(name:string,size:Vector3,offset:CFrame,color:Color3,material:Enum.Material) {
+		const part=gear(gun,handle,name,size,offset,color,material);
+		part.FindFirstChildOfClass("WeldConstraint")!.Destroy();
+		const joint=new Instance("Weld",part);
+		joint.Name="Motion";
+		joint.C0=offset;
+		joint.Part0=handle;
+		joint.Part1=part;
+	}
+	movable("Slide",new Vector3(0.34,0.33,1.37),new CFrame(0,0.49,-0.41),dark,Enum.Material.Metal);
+	gear(gun,handle,"Barrel",new Vector3(0.27,0.22,0.67),new CFrame(0,0.27,-0.68),olive,Enum.Material.Metal);
+	gear(gun,handle,"Sight",new Vector3(0.08,0.1,0.11),new CFrame(0,0.68,-0.97),flash,Enum.Material.Neon);
+	if (id===0) movable("Clip",new Vector3(.28,.65,.38),new CFrame(0,-.16,0),dark,Enum.Material.Metal);
+	if(id>0) {
+		gear(gun,handle,"Receiver",new Vector3(.42,.52,spec.length-.5),new CFrame(0,.44,-spec.length/2+.24),olive,Enum.Material.Metal);
+		movable("Clip",new Vector3(.32,.97,.45),new CFrame(0,-.08,-.78),dark,Enum.Material.Metal);
+		gear(gun,handle,"Muzzle",new Vector3(.17,.18,.72),new CFrame(0,.46,-spec.length+.17),dark,Enum.Material.Metal);
+		if (id>=2) gear(gun,handle,"Optic",new Vector3(.32,.39,.69),new CFrame(0,.85,-.54),dark,Enum.Material.Metal);
+	}
+	return gun;
+}
+
 export function issue(player: Player, humanoid: Humanoid) {
 	const pack = player.WaitForChild("Backpack") as Backpack;
-	const guns=WEAPONS.map((spec,id)=>{
-		const gun = new Instance("Tool");
-		gun.Name = spec.name;
-		gun.CanBeDropped = false;
-		gun.ManualActivationOnly = true;
-		const handle = new Instance("Part");
-		handle.Name="Handle";
-		handle.Size = new Vector3(0.28,0.82,0.4);
-		handle.Material=Enum.Material.Metal;
-		handle.Color=dark;
-		handle.Massless=true;
-		handle.CanCollide=handle.CanTouch=handle.CanQuery=false;
-		handle.Parent=gun;
-		function movable(name:string,size:Vector3,offset:CFrame,color:Color3,material:Enum.Material) {
-			const part=gear(gun,handle,name,size,offset,color,material);
-			part.FindFirstChildOfClass("WeldConstraint")!.Destroy();
-			const joint=new Instance("Weld",part);
-			joint.Name="Motion";
-			joint.C0=offset;
-			joint.Part0=handle;
-			joint.Part1=part;
+	const guns=WEAPONS.map((_,id)=>makeGun(id));
+	// Roblox can clear tool parts while rebuilding a character or changing its backpack.
+	function ensure(id:number) {
+		let gun=guns[id];
+		if (!gun.FindFirstChild("Handle") || !gun.FindFirstChild("Barrel") || !gun.FindFirstChild("Clip")) {
+			gun.Destroy();
+			gun=makeGun(id);
+			guns[id]=gun;
 		}
-		movable("Slide",new Vector3(0.34,0.33,1.37),new CFrame(0,0.49,-0.41),dark,Enum.Material.Metal);
-		gear(gun,handle,"Barrel",new Vector3(0.27,0.22,0.67),new CFrame(0,0.27,-0.68),olive,Enum.Material.Metal);
-		gear(gun,handle,"Sight",new Vector3(0.08,0.1,0.11),new CFrame(0,0.68,-0.97),flash,Enum.Material.Neon);
-		if (id===0) movable("Clip",new Vector3(.28,.65,.38),new CFrame(0,-.16,0),dark,Enum.Material.Metal);
-		if(id>0) {
-			gear(gun,handle,"Receiver",new Vector3(.42,.52,spec.length-.5),new CFrame(0,.44,-spec.length/2+.24),olive,Enum.Material.Metal);
-			movable("Clip",new Vector3(.32,.97,.45),new CFrame(0,-.08,-.78),dark,Enum.Material.Metal);
-			gear(gun,handle,"Muzzle",new Vector3(.17,.18,.72),new CFrame(0,.46,-spec.length+.17),dark,Enum.Material.Metal);
-			if (id>=2) gear(gun,handle,"Optic",new Vector3(.32,.39,.69),new CFrame(0,.85,-.54),dark,Enum.Material.Metal);
-		}
-		if(id===0) gun.Parent=pack;
+		if (!gun.Parent) gun.Parent=pack;
 		return gun;
-	});
+	}
+	function equip(id:number) {
+		const gun=ensure(id);
+		if (gun.Parent!==humanoid.Parent) humanoid.EquipTool(gun);
+		return gun;
+	}
 	const kit = new Instance("Tool");
 	kit.Name="FPV";
 	kit.RequiresHandle=false;
@@ -96,8 +120,8 @@ export function issue(player: Player, humanoid: Humanoid) {
 	kit.ManualActivationOnly=true;
 	kit.SetAttribute("Count",2);
 	kit.Parent=pack;
-	humanoid.EquipTool(guns[0]);
-	return {gun:guns[0],guns,kit,pack};
+	equip(0);
+	return {equip,ensure,guns,kit};
 }
 
 // A non-firing stand-in for a second player during solo Studio tests.

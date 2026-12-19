@@ -14,6 +14,10 @@ export function season(winter: boolean) {
 	land.FillBlock(new CFrame(0,-16,0),new Vector3(1280,28,1280),surface);
 	// Expose soil on cut faces, with a snow/grass cap.
 	land.FillBlock(new CFrame(0,-12,0),new Vector3(760,16,760),Enum.Material.Ground);
+	// Keep grass and snow out of the four covered floors, including the entrances.
+	for (const [x,z,width,depth] of [[34,5,54,84],[-193,138,40,55],[157,-189,37,49],[-169,-138,48,50]]) {
+		land.FillBlock(new CFrame(x,-6,z),new Vector3(width,8,depth),Enum.Material.Ground);
+	}
 	for (const [lo,hi,n,turn] of trenches) {
 		const mid=(lo+hi)/2;
 		const pose=turn ? new CFrame(n,-4,mid) : new CFrame(mid,-4,n);
@@ -25,8 +29,12 @@ export function season(winter: boolean) {
 		land.FillBall(new Vector3(x,r*0.49,z),r*0.83,Enum.Material.Air);
 	}
 	for (const [part,base] of climate) {
+		if(part.Name==="CrownLeaves") {
+			part.Transparency=winter?1:0;
+			continue;
+		}
 		const tree=part.Name==="Leaves" || part.Name==="Brush";
-		part.Color=winter ? (tree?Color3.fromRGB(191,205,202):Color3.fromRGB(201,211,220)) : base.color;
+		part.Color=winter ? (tree?base.color.Lerp(Color3.fromRGB(196,212,214),.63):Color3.fromRGB(201,211,220)) : base.color;
 		part.Material=winter?Enum.Material.Snow:base.material;
 	}
 	clouds.Cover=winter?0.76:0.43;
@@ -55,7 +63,7 @@ export function landscape(yard:Instance) {
 			fire.Heat=4;
 			fire.Parent=item;
 		}
-		if (item.IsA("BasePart") && (item.Name==="Leaves" || item.Name==="Brush" || item.Name==="Ridge" || item.Name==="Roof" || item.Name==="Sandbag"))
+		if (item.IsA("BasePart") && (item.Name==="CrownLeaves" || item.Name==="Leaves" || item.Name==="Brush" || item.Name==="Ridge" || item.Name==="Roof" || item.Name==="Sandbag"))
 			climate.set(item,{color:item.Color,material:item.Material});
 	}
 	season(false);

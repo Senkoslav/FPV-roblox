@@ -1,9 +1,11 @@
+import { SITES, RADIUS, GOAL } from "../shared/match";
 import { BRANCHES, magazine, battery, health, movement, Branch, cap, boost, signal, WEAPONS } from "../shared/combat";
 
 const me=game.GetService("Players").LocalPlayer;
 const world=game.GetService("Workspace");
 const ink=Color3.fromHex("10191f"), pale=Color3.fromHex("eef1ec"), mint=Color3.fromHex("73f6cc");
 const orange=Color3.fromHex("ffa14a"), dim=Color3.fromHex("a8b8bf"), red=Color3.fromHex("ff684e");
+const azure=Color3.fromHex("62cbff"),ember=Color3.fromHex("ff825d");
 const muted=Color3.fromHex("2b3a43");
 export function stat(key: string) {return (me.GetAttribute(key) as number | undefined) ?? 0;}
 
@@ -112,6 +114,26 @@ export class Hud {
 	private foot=label(this.sheet,22,497,420,23,12,dim);
 	private rows=new Array<{bar:Frame;text:TextLabel;detail:TextLabel;price:TextLabel}>();
 	private scales=new Array<UIScale>();
+	private score=rect(this.screen,0,57,330,53,ink,.12,.5);
+	private left=label(this.score,0,1,118,30,18,azure,true);
+	private right=label(this.score,212,1,118,30,18,ember,true);
+	private clock=label(this.score,102,1,126,30,16,pale,true);
+	private siteBars=SITES.map(({letter},i)=>{
+		const x=6+107*i;
+		const name=label(this.score,x,28,104,19,12,dim,true);
+		name.Text=letter;
+		rect(this.score,x,48,104,3,muted);
+		const bar=rect(this.score,x,48,104,3,pale);
+		const pin=rect(this.screen,0,0,63,23,ink,.23,.5,.5);
+		const distance=label(pin,0,0,63,23,13,pale,true);
+		return {name,bar,pin,distance};
+	});
+	private pose=label(this.vital,98,8,83,27,11,dim,true);
+	private results=rect(this.screen,0,0,432,185,ink,.035,.5,.5);
+	private outcome=label(this.results,0,14,432,39,26,pale,true);
+	private totals=label(this.results,0,54,432,36,23,mint,true);
+	private summary=label(this.results,0,99,432,32,14,pale,true);
+	private next=label(this.results,0,139,432,25,14,dim,true);
 	private until=0;
 	private flash=0;
 	private latest="";
@@ -125,6 +147,14 @@ export class Hud {
 		this.screen.AutoLocalize=false;
 		this.menuLayer.Size=UDim2.fromScale(1,1);
 		this.menuLayer.Visible=false;
+		this.score.Name="Match";
+		this.results.Name="Results";
+		this.results.Visible=false;
+		this.results.ZIndex=4;
+		this.menuLayer.ZIndex=5;
+		this.hp.Size=UDim2.fromOffset(90,29);
+		this.hp.TextSize=16;
+		for(const {pin} of this.siteBars) pin.Visible=false;
 		rect(this.arsenal,0,0,196,4,mint);
 		WEAPONS.forEach((g,i)=>{
 			const gun=label(this.arsenal,16,76+69*i,168,24,17);
@@ -173,7 +203,7 @@ export class Hud {
 			this.rows.push({bar,text,price,detail});
 			tap(row,()=>upgrade(b));
 		});
-		for (const panel of [this.heading,this.bank,this.vital,this.inventory,this.hints,this.console,this.sheet,this.arsenal,this.message]) {
+		for (const panel of [this.score,this.results,this.heading,this.bank,this.vital,this.inventory,this.hints,this.console,this.sheet,this.arsenal,this.message]) {
 			const scale=new Instance("UIScale",panel);
 			this.scales.push(scale);
 		}
@@ -194,19 +224,20 @@ export class Hud {
 		this.foot.Text=me.GetAttribute("SessionOnly") ? (this.ru?"Тренировка   /   Прогресс до выхода":"Practice   /   Session progress only") :
 			(this.ru?"Одно устранение даёт одно очко":"Earn one point per elimination");
 		this.arTitle.Text=this.ru?"АРСЕНАЛ":"ARSENAL";
+		this.shortcut.TextSize=12;
 		this.shortcut.Text=this.ru?`2   Запуск FPV
 N   Ночное зрение
 V   Громкость
 L   English
 
-Одиночная игра
-K   Сезон   J   Время`:`2   Launch FPV
+Shift   Бег    C / Z   Стойка
+K / J   Сезон / время`:`2   Launch FPV
 N   Night vision
 V   Volume
 L   Русский
 
-Solo controls
-K   Season   J   Time`;
+Shift   Run    C / Z   Pose
+K / J   Season / time`;
 		WEAPONS.forEach((gun,i)=>{
 			const ready=stat("Kills")+1>=gun.level;
 			this.guns[i].TextColor3=ready?mint:dim;
@@ -223,6 +254,45 @@ K   Season   J   Time`;
 			row.detail.Text=b==="Camera"?(this.ru?"Ночное зрение   [N]":"Night vision   [N]"):captions[i]+"    "+values[i](rank)+(max?"":"   →   "+values[i](rank+1));
 			row.price.Text=max?"MAX":this.ru?"+ 1 ур.":"+ 1 LV";
 			row.bar.BackgroundColor3=row.price.TextColor3=max?mint:free>0?orange:dim;
+		});
+	}
+	private objectives(camera:Camera,ratio:number) {
+		const phase=world.GetAttribute("Phase");
+		const result=phase==="result", practice=phase==="practice";
+		const points=(key:string)=>(world.GetAttribute(key) as number)??0;
+		const left=points("Azure"),right=points("Ember"),seconds=points("Seconds");
+		const blue=me.Team?.Name==="Azure";
+		const you=this.ru?"ВЫ":"YOU";
+		this.left.Text=(blue?you+"  ":"")+left;
+		this.right.Text=right+(blue?"":"  "+you);
+		this.clock.Text=practice?(this.ru?"ТРЕНИРОВКА":"PRACTICE"):string.format("%d:%02d  ·  %d",math.floor(seconds/60),seconds%60,GOAL);
+		this.results.Visible=result;
+		this.score.Visible=!result;
+		if (result) {
+			this.outcome.Text=left===right?(this.ru?"НИЧЬЯ":"DRAW"):blue===(left>right)?(this.ru?"ПОБЕДА":"VICTORY"):(this.ru?"ПОРАЖЕНИЕ":"DEFEAT");
+			this.totals.Text=left+"     /     "+right;
+			this.summary.Text=(this.ru?"Захваты  ":"Captures  ")+stat("Captures")+(this.ru?"     Помощь  ":"     Assists  ")+stat("Assists")+(this.ru?"     Очки  ":"     Score  ")+stat("Score");
+			this.next.Text=(this.ru?"Следующий раунд через ":"Next round in ")+seconds+(this.ru?" с":" s");
+		}
+		const stance=me.GetAttribute("Stance");
+		this.pose.Text=stance==="Crouch"?(this.ru?"ПРИСЕД":"CROUCH"):stance==="Prone"?(this.ru?"ЛЁЖА":"PRONE"):stance==="Sprint"?(this.ru?"БЕГ":"SPRINT"):"";
+		SITES.forEach(({x,z,letter,ru,en},i)=>{
+			const {bar,name,pin,distance}=this.siteBars[i];
+			const meter=points(letter+"Meter");
+			const owner=points(letter+"Owner");
+			const contest=world.GetAttribute(letter+"Conflict")===true;
+			const tint=contest?orange:owner===1?azure:owner===-1?ember:pale;
+			const delta=camera.CFrame.Position.sub(new Vector3(x,0,z));
+			const close=delta.X**2+delta.Z**2<=RADIUS**2 && math.abs(delta.Y)<10;
+			name.Text=letter+"  "+(contest?(this.ru?"СПОР":"CONTEST"):close && math.abs(meter)<100?math.abs(meter)+"%":this.ru?ru:en);
+			bar.Size=UDim2.fromOffset(1.04*math.abs(meter),3);
+			bar.BackgroundColor3=meter>0?azure:ember;
+			name.TextColor3=distance.TextColor3=tint;
+			const [pos,visible]=camera.WorldToViewportPoint(new Vector3(x,12,z));
+			const v=camera.ViewportSize;
+			pin.Visible=visible && !result && !this.menu && !close && pos.X>34 && pos.X<v.X-34 && pos.Y>120*ratio && pos.Y<v.Y-125*ratio;
+			pin.Position=UDim2.fromOffset(pos.X,pos.Y);
+			distance.Text=letter+"  "+math.round(delta.Magnitude*.28)+(this.ru?"м":"m");
 		});
 	}
 	private nearest(camera: Camera,stock:number,flying:boolean,alive:boolean) {
@@ -269,6 +339,7 @@ K   Season   J   Time`;
 		const hp=hum?math.ceil(hum.Health):0,maxHp=hum?hum.MaxHealth:100;
 		const ratio=math.clamp(math.min(camera.ViewportSize.X/936,camera.ViewportSize.Y/590),0.56,1.15);
 		for(const s of this.scales) s.Scale=ratio;
+		this.objectives(camera,ratio);
 		this.sheet.Position=new UDim2(.5,-104*ratio,.5,10);
 		this.arsenal.Position=new UDim2(.5,134*ratio+98*ratio,.5,10);
 		const gun=stat("Weapon");
@@ -296,6 +367,7 @@ K   Season   J   Time`;
 		this.keys.Text=drone?(this.ru?"WASD наклон   Q/E курс   Space/Shift высота   M режим   N ПНВ   X выход":"WASD tilt   Q/E yaw   Space/Shift lift   M mode   N NV   X exit")
 			:(this.ru?"ЛКМ огонь     ПКМ прицел     R перезарядка     2 запуск FPV     H скрыть":"LMB fire     RMB aim     R reload     2 launch FPV     H hide");
 		if (drone) {
+			this.data.TextColor3=drone.time<=8?red:mint;
 			this.data.Text=drone.mode.upper()+"    "+math.ceil(drone.time)+" s    "+math.round(drone.speed)+" km/h    "+math.floor(drone.alt)+" m";
 			this.data2.Text=(drone.nv?"NV   ":"FPV   ")+drone.tilt+"°      V  "+math.round(volume*100)+"%      "+drone.range+" / "+signal(stat("Range"))+" m";
 		}

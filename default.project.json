@@ -5,6 +5,7 @@
     "Workspace": {
       "$className": "Workspace",
       "$properties": { "StreamingEnabled": false, "Gravity": 196.2 },
+      "Terrain": { "$className": "Terrain", "$properties": { "Decoration": true, "GrassLength": 0.22 } },
       "Front": { "$path": "build/Front.model.json" }
     },
     "MaterialService": {

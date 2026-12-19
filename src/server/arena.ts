@@ -27,11 +27,16 @@ function solid(g: Instance, name: string, p: Vector3, size: Vector3, hex: string
 	return part;
 }
 
+const deliveries=new Array<()=>void>();
+export function resetSupplies() {
+	for(const refill of deliveries) refill();
+}
+
 export function buildArena(pickup: (player: Player, box: Part) => boolean) {
 	// A first-person camera may have a nearby crate just outside the viewport.
 	const collectors=new Map<Part,(player:Player)=>void>();
 	let i = 0;
-	for (const coords of [[-102,116],[25,32],[-185,145],[162,-114],[-130,-112],[148,132]]) {
+	for (const coords of [[-102,116],[25,32],[-110,55],[162,-114],[127,-75],[148,132]]) {
 		const p = new Vector3(coords[0],1.22,coords[1]);
 		const g = new Instance("Model");
 		g.Name = "Drop"+(++i);
@@ -65,6 +70,16 @@ export function buildArena(pickup: (player: Player, box: Part) => boolean) {
 		prompt.Parent=box;
 		g.Parent=supplies;
 		let available = true;
+		let delivery=0;
+		function refill() {
+			if(available) return;
+			delivery++;
+			for (const item of g.GetChildren()) if (item.IsA("Part")) item.Transparency=0;
+			box.CanQuery=box.CanCollide=true;
+			box.SetAttribute("ReadyAt",undefined);
+			available=true;
+		}
+		deliveries.push(refill);
 		function collect(player: Player) {
 			if (!available || !pickup(player,box)) return;
 			available=false;
@@ -74,12 +89,8 @@ export function buildArena(pickup: (player: Player, box: Part) => boolean) {
 			}
 			box.Transparency=1;
 			box.CanCollide=box.CanQuery=false;
-			task.delay(RESTOCK,()=>{
-				for (const item of g.GetChildren()) if (item.IsA("Part")) item.Transparency=0;
-				box.CanQuery=box.CanCollide=true;
-				box.SetAttribute("ReadyAt",undefined);
-				available=true;
-			});
+			const pending=delivery;
+			task.delay(RESTOCK,()=>{if(pending===delivery) refill();});
 		}
 		prompt.Triggered.Connect(collect);
 		collectors.set(box,collect);

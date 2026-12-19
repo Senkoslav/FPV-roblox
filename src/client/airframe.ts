@@ -1,3 +1,4 @@
+import { recording } from "./motors";
 // Visible to other players. The server owns the collision proxy.
 const carbon = Color3.fromRGB(28, 33, 39);
 const orange = Color3.fromRGB(255, 91, 24);
@@ -7,6 +8,7 @@ const world = game.GetService("Workspace");
 
 export class Airframe {
 	private model = new Instance("Model");
+	private buzz?:AudioPlayer;
 	private rotors = new Array<Part>();
 	private spin = [0, 0, 0, 0];
 	private discs = new Array<Part>();
@@ -58,6 +60,25 @@ export class Airframe {
 	public show(pose: CFrame, dt: number, motors: number[]) {
 		this.model.Parent = world;
 		this.model.PivotTo(pose);
+		if (!this.buzz) {
+			const emitter=new Instance("AudioEmitter",this.model.PrimaryPart);
+			emitter.Name="Rotors";
+			emitter.AudioInteractionGroup="LostSignalWeapons";
+			emitter.DistanceAttenuationMode=Enum.DistanceAttenuationMode.Custom;
+			emitter.SetDistanceAttenuation({5:1,35:.59,85:.26,165:0});
+			this.buzz=new Instance("AudioPlayer",emitter);
+			this.buzz.Asset=recording;
+			this.buzz.Looping=true;
+			this.buzz.LoopRegion=new NumberRange(.75,4.55);
+			this.buzz.TimePosition=.75;
+			const wire=new Instance("Wire",emitter);
+			wire.SourceInstance=this.buzz;
+			wire.TargetInstance=emitter;
+			this.buzz.Play();
+		}
+		const rpm=(motors[0]+motors[1]+motors[2]+motors[3])/4;
+		this.buzz.Volume=.21+.38*rpm;
+		this.buzz.PlaybackSpeed=.47+rpm*1.21;
 		this.rotors.forEach((rotor, index) => {
 			const x = index < 2 ? -0.29 : 0.29;
 			const z = index % 2 === 0 ? -0.29 : 0.29;

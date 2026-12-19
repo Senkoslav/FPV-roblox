@@ -1,5 +1,5 @@
 // Creator Store: Drone Flying Sound Effect by chaovnhil. Referenced in place, never redistributed.
-const recording = "rbxassetid://114037851906101";
+export const recording = "rbxassetid://114037851906101";
 const windAsset = "rbxasset://sounds/action_falling.ogg";
 const trim = [0.988, 1.014, 0.997, 1.006];
 const soundService = game.GetService("SoundService");
@@ -19,6 +19,8 @@ export class MotorAudio {
 	private backup: AudioPlayer;
 	private envelope = 0;
 	private level = 1;
+	private alarm=new Instance("AudioPlayer");
+	private nextAlert=0;
 
 	public constructor(playToSpeakers = true) {
 		this.group.Name = "LS05";
@@ -26,6 +28,12 @@ export class MotorAudio {
 		this.bus.Name = "AirframeMix";
 		this.bus.Volume = 0;
 		this.bus.Parent = this.group;
+		this.alarm.Name="BatteryAlert";
+		this.alarm.Asset="rbxassetid://9125531715";
+		this.alarm.PlaybackRegion=new NumberRange(.17,.55);
+		this.alarm.Volume=.32;
+		this.alarm.Parent=this.group;
+		connect(this.alarm,this.bus);
 		if (playToSpeakers) {
 			const output = new Instance("AudioDeviceOutput");
 			output.Parent = this.group;
@@ -58,6 +66,13 @@ export class MotorAudio {
 		connect(player, target);
 		player.Play();
 		return player;
+	}
+
+	public warnBattery(seconds:number) {
+		if (seconds>8 || time()<this.nextAlert || this.level===0) return;
+		this.nextAlert=time()+(seconds<=3?.65:2);
+		this.alarm.TimePosition=.17;
+		this.alarm.Play();
 	}
 
 	public volume() {
