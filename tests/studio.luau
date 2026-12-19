@@ -22,6 +22,14 @@ local function checkAccess(winter)
 		local hit=workspace:Raycast(p,Vector3.new(0,-12,0),filter)
 		assert(hit and math.abs(hit.Position.Y-height)<.66,name.." at "..tostring(p).." obstructed or uneven: "..tostring(hit and hit.Instance))
 	end
+	-- Duel spawns, then the three recorder sites.
+	for _,xz in {{34,55},{13,53},{51,54},{34,-48},{54,-49},{12,-48},{-85,45},{-5,4},{108,-53}} do
+		local at=Vector3.new(xz[1],6,xz[2])
+		groundAt(at,0,"Round location")
+		for _,part in workspace:GetPartBoundsInBox(CFrame.new(at-Vector3.yAxis*3),Vector3.new(4,5,4)) do
+			assert(not part.CanCollide,"Blocked round location "..tostring(at).." by "..part.Name)
+		end
+	end
 	local stairs,drops,caps=0,0,0
 	for _,step in yard.Trenches:GetChildren() do
 		if step.Name=="Step" then
@@ -154,7 +162,7 @@ local function measure(index,position)
 	assert(peak>.0001,"Silent sample "..index)
 	print("PASS: weapon sample",index,a.Asset,peak)
 end
-for index=0,9 do measure(index) end
+for index=0,10 do measure(index) end
 measure(2,workspace.CurrentCamera.CFrame.Position+Vector3.new(10,0,-12))
 local remote=require(client.airframe).Airframe.new()
 local pose=workspace.CurrentCamera.CFrame*CFrame.new(0,0,-12)
@@ -178,8 +186,9 @@ camera.CFrame=CFrame.new(-94,5,123)*CFrame.Angles(.1,.68,0)
 local view=require(client.firstPerson).FirstPerson.new()
 for index=0,3 do
 	local function show(t)
-		view:show(camera,index,false,motion.handling(t,true),0,0,1)
+		view:show(camera,index,false,motion.handling(t,true),0,0,1,true)
 		local gun=camera.FirstPerson
+		assert(gun:FindFirstChild("Patina"),"Missing mastery camo")
 		assert(gun["Left sleeve"].Size.Z<4 and gun.Sleeve.Size.Z<4,"Sleeve outside viewmodel")
 		local origin=gun.Receiver.CFrame
 		return origin:PointToObjectSpace(gun.Magazine.Position),origin:PointToObjectSpace(gun.Bolt.Position)

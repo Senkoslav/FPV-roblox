@@ -65,8 +65,8 @@ export class Loadout {
 	private nextShot = 0;
 	private nextLaunch = 0;
 
-	public reset(rank: number) {
-		this.drones = MAX_DRONES;
+	public reset(rank: number, reserve=MAX_DRONES) {
+		this.drones = math.clamp(reserve,1,MAX_DRONES);
 		this.weapon=0;
 		this.clips=WEAPONS.map((_,i)=>magazine(rank,i));
 		this.ammo = magazine(rank,this.weapon);

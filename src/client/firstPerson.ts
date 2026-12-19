@@ -18,7 +18,7 @@ function piece(model: Model,name:string,c:CFrame,size:Vector3,color:string,mater
 	part.Parent=model;
 	return part;
 }
-function weaponModel(id:number) {
+function weaponModel(id:number,earned=false) {
 	const model=new Instance("Model");
 	model.Name="FirstPerson";
 	const add=(name:string,x:number,y:number,z:number,w:number,h:number,l:number,color:string,material?:Enum.Material)=>
@@ -26,7 +26,13 @@ function weaponModel(id:number) {
 	const len=WEAPONS[id].length;
 	const long=id>0;
 	model.PrimaryPart=add("Receiver",0,0,0,.26,.23,.6,long?khaki:black);
-	add("Slide",0,.125,-len*.24,.263,.172,len*.63,steel);
+	add("Slide",0,.125,-len*.24,.263,.172,len*.63,earned?"516f67":steel);
+	if(earned) {
+		for(let i=0;i<5;i++) {
+			const streak=add("Patina",0,.126,-len*(.08+i*.086),.266,.173,.069,i%2===0?"324d46":"839683");
+			streak.CFrame=streak.CFrame.mul(CFrame.Angles(0,.18*(i%2===0?-1:1),0));
+		}
+	}
 	add("Rear",0,.114,.31,.248,.17,.07,steel);
 	add("Backplate",0,.11,.348,.175,.13,.017,black);
 	for(let i=0;i<4;i++) add("Backplate",0,.158-.027*i,.36,.15,.008,.009,steel);
@@ -90,7 +96,7 @@ function weaponModel(id:number) {
 		if (!item.IsA("Part")) continue;
 		const name=item.Name;
 		if (name==="Magazine" || name==="Base plate" || name==="Mag rib") mags.set(item,item.CFrame);
-		if (name==="Bolt" || (!long && ["Slide","Rear","Backplate","Bevel","Groove","Sight","Notch","Dot","Rail","Ejection port"].includes(name))) slides.set(item,item.CFrame);
+		if (name==="Bolt" || (!long && ["Slide","Patina","Rear","Backplate","Bevel","Groove","Sight","Notch","Dot","Rail","Ejection port"].includes(name))) slides.set(item,item.CFrame);
 		if (["Off hand","Cuff","Left finger","Knuckle","Thumb"].includes(name)) hand.set(item,left.CFrame.ToObjectSpace(item.CFrame));
 	}
 	const palm=left.CFrame;
@@ -139,6 +145,7 @@ export class FirstPerson {
 	private gun=weaponModel(0);
 	private goggles=gogglesModel();
 	private weapon=0;
+	private earned=false;
 	private zoom=0;
 	private lowered=0;
 	private walk=0;
@@ -178,10 +185,11 @@ export class FirstPerson {
 		const ease=progress*progress*(3-2*progress);
 		this.goggles.PivotTo(camera.CFrame.mul(new CFrame(0,-1.7*(1-ease),-1.6+ease*1.15)).mul(CFrame.Angles((ease-1)*.52,0,0)));
 	}
-	public show(camera:Camera,id:number,aim:boolean,reload:Motion|undefined,speed:number,kick:number,dt:number) {
-		if (id!==this.weapon) {
+	public show(camera:Camera,id:number,aim:boolean,reload:Motion|undefined,speed:number,kick:number,dt:number,earned=false) {
+		if (id!==this.weapon || this.earned!==earned) {
+			this.earned=earned;
 			this.gun.model.Destroy();
-			this.gun=weaponModel(id);
+			this.gun=weaponModel(id,earned);
 			this.weapon=id;
 			this.lowered=1;
 		}

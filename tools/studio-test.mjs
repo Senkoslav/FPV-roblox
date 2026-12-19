@@ -6,6 +6,8 @@ const editor = process.env.ROBLOX_STUDIO ?? "/Applications/RobloxStudio.app/Cont
 if (!existsSync(editor)) throw new Error("Provide the editor path in ROBLOX_STUDIO.");
 const place = resolve("build/Integration-" + process.pid + ".rbxlx");
 const multi = process.argv.includes("--multiplayer");
+const team = process.argv.includes("--team");
+if (team && multi) throw new Error("Choose one Studio test at a time.");
 if (process.platform === "darwin") {
   if (multi && process.env.LOST_SIGNAL_ALLOW_MULTI !== "1") {
     console.error("Skipped. Multiplayer starts multiple Studio processes. Use npm test for local checks.");
@@ -21,11 +23,11 @@ if (process.argv.includes("--build")) {
   const build = spawnSync(process.execPath, [process.env.npm_execpath, "run", "build"], { stdio: "inherit" });
   if (build.status !== 0) process.exit(build.status ?? 1);
 }
-const log = resolve(multi ? "build/Multiplayer.log" : "build/StudioTest.log");
+const log = resolve(multi ? "build/Multiplayer.log" : team ? "build/Teamplay.log" : "build/StudioTest.log");
 rmSync(log, {force:true});
 copyFileSync("build/LostSignal.rbxlx", place);
 const args = [
-  "--task", "RunScript", "--localPlaceFile", place, "--runScriptFile", resolve(multi ? "tests/multiplayer.luau" : "tests/studio.luau"),
+  "--task", "RunScript", "--localPlaceFile", place, "--runScriptFile", resolve(multi ? "tests/multiplayer.luau" : team ? "tests/teamplay.luau" : "tests/studio.luau"),
   "--outputFile", log, "--quitAfterExecution"
 ];
 if (process.platform === "darwin") args.unshift("--background");

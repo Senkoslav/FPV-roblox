@@ -1,4 +1,6 @@
-import { advance, assign, match, credit, resetScore, spawnPoint } from "./objectives";
+import { Beacon } from "./beacon";
+import { Course, START, LIMIT } from "../shared/course";
+import { advance, assign, match, credit, resetScore, spawnPoint, side, takeAssists } from "./objectives";
 import { bindStance, eyes } from "../shared/stance";
 import { Aircraft, STEP, RADIUS, Sticks, METRES } from "../shared/flight";
 import { Loadout, WEAPONS, signal, boost, battery, health, movement, damageAt, upgrade, validAxis } from "../shared/combat";
@@ -50,6 +52,7 @@ interface Flight {
 	core: Part;
 	clearPose: ()=>void;
 	armedAt: number;
+	course?:Course;
 }
 interface Soldier {
 	player: Player;
@@ -61,6 +64,8 @@ interface Soldier {
 	tools: ReturnType<typeof issue>;
 	pilot?: Flight;
 	lastAction: number;
+	lastTrial:number;
+	lastPing:number;
 	shield: number;
 	standing: number;
 	assists: Map<Player,number>;
@@ -68,6 +73,7 @@ interface Soldier {
 const soldiers = new Map<Player,Soldier>();
 const profiles = new Map<Player,Profile>();
 const drones = new Map<BasePart,Soldier>();
+const beacon=new Beacon();
 let serial=0;
 const roster=new Set<Player>();
 function posture(s:Soldier,pose:string) {
@@ -102,6 +108,11 @@ function release(s: Soldier, reason: string) {
 	const f=s.pilot;
 	if (!f) return;
 	s.pilot=undefined;
+	if(f.course) {
+		s.player.SetAttribute("Gate",0);
+		s.player.SetAttribute("TrialStart",undefined);
+		if(reason!=="round") reason=reason==="finished"?"finished":"retry";
+	}
 	f.clearPose();
 	drones.delete(f.core);
 	f.core.Destroy();
@@ -115,6 +126,7 @@ function damage(attacker: Soldier, model: Model, amount: number) {
 	const other=players.GetPlayerFromCharacter(model);
 	const victim=other && soldiers.get(other);
 	if (!victim && model.Parent!==targets) return;
+	if (victim && match.phase!=="live") return;
 	if (victim && (victim.shield>time() || victim.player.Team===attacker.player.Team)) return;
 	const hum=model.FindFirstChildOfClass("Humanoid");
 	if (!hum || hum.Health<=0) return;
@@ -124,11 +136,10 @@ function damage(attacker: Soldier, model: Model, amount: number) {
 	if (victim && !killed) victim.assists.set(attacker.player,time());
 	if (killed) {
 		credit(attacker.player,"Frags",25);
-		if (victim) for(const [helper,at] of victim.assists) {
-			if (helper!==attacker.player && helper.Team===attacker.player.Team && helper.Parent && time()-at<=8) {
-				credit(helper,"Assists",10);
-				events.FireClient(helper,"assist");
-			}
+		if (victim && match.phase==="live") attacker.profile.award(match.round,"Kill",victim.player.UserId);
+		if (victim) for(const helper of takeAssists(victim.assists,attacker.player,time())) {
+			if(match.phase==="live") profiles.get(helper)?.award(match.round,"Assist",victim.player.UserId);
+			events.FireClient(helper,"assist");
 		}
 		attacker.profile.stats.Kills++;
 		attacker.profile.sync();
@@ -136,12 +147,13 @@ function damage(attacker: Soldier, model: Model, amount: number) {
 		WEAPONS.forEach((gun,i)=>{
 			if (gun.level===attacker.profile.stats.Kills+1) events.FireClient(attacker.player,"unlock",gun.name,i+2);
 		});
-		if (victim) release(victim,"dead");
+		if (victim?.pilot) {victim.player.SetAttribute("PilotDeath",true);release(victim,"dead");}
 	}
 }
 function explode(s: Soldier, direct?: Instance) {
 	const f=s.pilot;
 	if (!f) return;
+	if(f.course) {release(s,"retry");return;}
 	const origin=f.ship.position;
 	release(s,"impact");
 	events.FireAllClients("burst",origin);
@@ -155,8 +167,13 @@ function explode(s: Soldier, direct?: Instance) {
 	for (const [,victim] of soldiers) hit(victim.body);
 	for (const model of targets.GetChildren()) if (model.IsA("Model")) hit(model);
 }
-function startFlight(s: Soldier, heading: Vector3) {
-	if (s.bag.drones===0) {
+function startFlight(s: Soldier, heading: Vector3,trial=false) {
+	if(beacon.carrying(s.player)) {
+		events.FireClient(s.player,"carrying");
+		return;
+	}
+	if(trial && (match.phase!=="practice" || roster.size()!==1 || time()-s.lastTrial<1)) return;
+	if (!trial && s.bag.drones===0) {
 		events.FireClient(s.player,"empty");
 		return;
 	}
@@ -164,8 +181,15 @@ function startFlight(s: Soldier, heading: Vector3) {
 		events.FireClient(s.player,"ground");
 		return;
 	}
-	const start=launchAt(yard,s.root.CFrame,heading);
-	if (!s.bag.launch(time())) return;
+	const start=trial?new CFrame(START):launchAt(yard,s.root.CFrame,heading);
+	if (!trial && !s.bag.launch(time())) return;
+	if(trial) {
+		s.lastTrial=time();
+		s.player.SetAttribute("Gate",1);
+		s.player.SetAttribute("TrialStart",world.GetServerTimeNow()+.85);
+	}
+	s.profile.session.once("FirstLaunch",trial?"course":"field");
+	if(match.phase==="live") s.profile.session.action(match.round);
 	s.shield=0;
 	if (s.player.GetAttribute("Stance")==="Sprint") posture(s,"Stand");
 	s.hum.UnequipTools();
@@ -183,13 +207,13 @@ function startFlight(s: Soldier, heading: Vector3) {
 	core.Parent=world;
 	drones.set(core,s);
 	const filter=new RaycastParams();
-	filter.FilterDescendantsInstances=[s.body,core];
+	filter.FilterDescendantsInstances=trial?[s.body,core,targets]:[s.body,core];
 	const overlap=new OverlapParams();
 	overlap.FilterDescendantsInstances=[s.body,core];
 	const id=++serial;
-	const timeLeft=battery(s.profile.stats.Drone);
+	const timeLeft=trial?LIMIT:battery(s.profile.stats.Drone);
 	core.SetAttribute("FlightId",id);
-	s.pilot={id,core,filter,overlap,timeLeft,ship:new Aircraft(start,"Angle",boost(s.profile.stats.Speed)),clearPose:pilotPose(s.body),armedAt:time()+0.85,control:neutral,lastInput:0};
+	s.pilot={id,core,filter,overlap,timeLeft,course:trial?new Course():undefined,ship:new Aircraft(start,"Angle",trial?1:boost(s.profile.stats.Speed)),clearPose:pilotPose(s.body),armedAt:time()+0.85,control:neutral,lastInput:0};
 	events.FireAllClients("launch",s.player.UserId,id,start,timeLeft);
 }
 function shoot(s: Soldier, target: Vector3) {
@@ -204,6 +228,7 @@ function shoot(s: Soldier, target: Vector3) {
 		return;
 	}
 	s.shield=0;
+	if(match.phase==="live") s.profile.session.action(match.round);
 	inventory(s);
 	const filter=new RaycastParams();
 	filter.FilterDescendantsInstances=[s.body];
@@ -214,13 +239,20 @@ function shoot(s: Soldier, target: Vector3) {
 	events.FireAllClients("shot",muzzle?.Position??origin,ray ? ray.Position : origin.add(range),s.bag.weapon,s.player.UserId);
 	if (!ray) return;
 	const owner=drones.get(ray.Instance);
-	if (owner) { if (owner.player.Team!==s.player.Team) explode(owner); return; }
+	if (owner) {
+		if(owner.player.Team!==s.player.Team && !owner.pilot?.course) {
+			if(match.phase==="live") s.profile.award(match.round,"Intercept");
+			explode(owner);
+		}
+		return;
+	}
 	const model=ray.Instance.FindFirstAncestorOfClass("Model");
 	if (model) damage(s,model,ray.Instance.Name==="Head" || ray.Instance.Name==="Helmet" ? math.round(weapon.damage*1.45) : weapon.damage);
 }
 events.OnServerEvent.Connect((player,action,value,vector,lift)=>{
 	const s=soldiers.get(player);
 	if (!s || s.hum.Health<=0 || !s.body.Parent || s.body!==player.Character) return;
+	if(action==="ready") {s.profile.session.once("ControlReady");return;}
 	if (match.phase==="result") return;
 	const now=time();
 	const f=s.pilot;
@@ -241,12 +273,20 @@ events.OnServerEvent.Connect((player,action,value,vector,lift)=>{
 	}
 	if (s.lastAction===now) return;
 	s.lastAction=now;
+	if (action==="ping" && match.phase==="live" && now-s.lastPing>=3 &&
+		(value==="guard" || value==="help" || value==="cache")) {
+		s.lastPing=now;
+		const at=f?.ship.position??s.root.Position;
+		for (const mate of roster) if(mate.Team===player.Team) events.FireClient(mate,"ping",value,at);
+		return;
+	}
 	if (f) {
 		if (value!==f.id) return;
 		if (action==="cancel") release(s,"cancel");
 		if (action==="mode") f.ship.toggle();
 		return;
 	}
+	if (action==="trial") startFlight(s,new Vector3(0,0,-1),true);
 	if (action==="take") takeNearby(player,s.root.Position);
 	if (action==="clock" && players.GetPlayers().size()===1 && now-lastClock>2) lightCycle();
 	if (action==="weather" && players.GetPlayers().size()===1 && now-lastWeather>3) cycle();
@@ -276,6 +316,7 @@ function tickPilot(s: Soldier,f: Flight,steps: number,dt: number,broadcast: bool
 		const ground=world.Raycast(d.position,probe,f.filter);
 		const gap=ground && ground.Normal.Y>0.85 ? ground.Distance-RADIUS : math.huge;
 		let contact: BasePart | undefined;
+		const before=d.position;
 		d.step(f.control,(from,delta)=>{
 			const ray=world.Spherecast(from,0.82,delta,f.filter);
 			if (ray) contact=ray.Instance;
@@ -283,11 +324,22 @@ function tickPilot(s: Soldier,f: Flight,steps: number,dt: number,broadcast: bool
 		},gap);
 		if (contact) {explode(s,contact);return;}
 		if (d.failure) {release(s,d.failure);return;}
+		if(f.course && f.course.move(before,d.position,STEP)) {
+			s.profile.session.once("Gate");
+			if(f.course.finished()) {
+				const ms=f.course.record();
+				const best=s.profile.record(ms);
+				release(s,"finished");
+				events.FireClient(s.player,"finish",ms,best);
+				return;
+			}
+			s.player.SetAttribute("Gate",f.course.index+1);
+		}
 	}
-	if (d.position.sub(s.root.Position).Magnitude*METRES>signal(s.profile.stats.Range)) {release(s,"range");return;}
+	if (d.position.sub(f.course?START:s.root.Position).Magnitude*METRES>(f.course?68:signal(s.profile.stats.Range))) {release(s,"range");return;}
 	f.core.CFrame=d.attitude.add(d.position);
 	// A running character can enter a stationary drone without the sweep hitting anything.
-	for (const part of world.GetPartsInPart(f.core,f.overlap)) {
+	if(!f.course) for (const part of world.GetPartsInPart(f.core,f.overlap)) {
 		const model=part.FindFirstAncestorOfClass("Model");
 		if (model && model.FindFirstChildOfClass("Humanoid")) {explode(s,part);return;}
 	}
@@ -303,7 +355,10 @@ run.Heartbeat.Connect(dt=>{
 	const broadcast=send>=1/25;
 	if (broadcast) send%=1/25;
 	for (const [,s] of soldiers) {
-		if (s.hum.Health<=0 || !s.body.Parent) {release(s,"dead");continue;}
+		if (s.hum.Health<=0 || !s.body.Parent) {
+			if(s.pilot) s.player.SetAttribute("PilotDeath",true);
+			release(s,"dead");continue;
+		}
 		if (s.root.Position.Y<-14 || math.abs(s.root.Position.X)>360 || math.abs(s.root.Position.Z)>360) {s.hum.Health=0;continue;}
 		if (s.bag.finishReload(time(),s.profile.stats.Pistol)) inventory(s);
 		if (s.pilot) tickPilot(s,s.pilot,steps,dt,broadcast);
@@ -316,6 +371,7 @@ const takeNearby=buildArena((player,box)=>{
 	if (!clearPath(s.root.Position,box.Position,[s.body,box])) return false;
 	if (!s.bag.replenish(s.root.Position.sub(box.Position).Magnitude,true)) return false;
 	inventory(s);
+	s.profile.session.log("Resupply","cache");
 	events.FireClient(player,"restock");
 	return true;
 });
@@ -331,10 +387,21 @@ run.Heartbeat.Connect(dt=>{
 	if (elapsed<.1) return;
 	const units=new Array<Soldier>();
 	for(const [,s] of soldiers) units.push(s);
-	const changed=advance(elapsed,[...roster],units);
+	const changed=advance(elapsed,[...roster],units,(p,i)=>profiles.get(p)?.award(match.round,"Capture",i));
+	const delivered=beacon.step(elapsed,units);
+	if(delivered) events.FireAllClients("delivered",delivered);
 	elapsed=0;
 	if (!changed) return;
 	const result=match.phase==="result";
+	for(const p of roster) {
+		const profile=profiles.get(p);
+		if(match.phase==="live") profile?.begin(match.round);
+		if(match.phase==="practice") profile?.session.log("Practice","opponent_left");
+		if(result && profile) {
+			profile.award(match.round,"Finish");
+			profile.session.result(match.round,match.winner()===0?"tie":match.winner()===side(p)?"win":"loss");
+		}
+	}
 	if (!result) {
 		resetSupplies();
 		for (const p of roster) resetScore(p);
@@ -359,6 +426,7 @@ function join(player: Player) {
 	const profile=new Profile(player);
 	profiles.set(player,profile);
 	assign(player);
+	let reserve:{round:number;stock:number}|undefined;
 	function respawn() {
 		if (!player.Parent) return;
 		player.SetAttribute("Heading",spawnPoint(player).Z<0?180:0);
@@ -368,6 +436,8 @@ function join(player: Player) {
 		if (!body || !body.Parent) return;
 		place(player,body);
 		roster.add(player);
+		profile.session.once("Spawn",roster.size()===1?"alone":match.phase==="live"?"late":"group");
+		if(match.phase==="live") profile.begin(match.round);
 	}
 	player.CharacterAdded.Connect(body=>{
 		const hum=body.WaitForChild("Humanoid") as Humanoid;
@@ -376,19 +446,26 @@ function join(player: Player) {
 		if (body!==player.Character || !player.Parent) return;
 		outfit(body);
 		bindStance(player,body);
+		player.SetAttribute("PilotDeath",false);
 		player.SetAttribute("Stance","Stand");
 		root.Anchored=match.phase==="result";
 		hum.BreakJointsOnDeath=false;
 		hum.AutoRotate=false;
 		const tools=issue(player,hum);
 		const bag=new Loadout();
-		bag.reset(profile.stats.Pistol);
-		const s: Soldier={player,profile,body,hum,tools,root,bag,standing:hum.HipHeight,assists:new Map<Player,number>(),shield:time()+2,lastAction:-1};
+		const inRound=match.phase==="live" && reserve?.round===match.round;
+		const carry=inRound && world.GetAttribute("CarryStock")===true;
+		bag.reset(profile.stats.Pistol,carry?reserve?.stock:undefined);
+		if(inRound) profile.session.log("Resupply",carry?"carry":"respawn",bag.drones);
+		reserve=undefined;
+		const s: Soldier={player,profile,body,hum,tools,root,bag,standing:hum.HipHeight,assists:new Map<Player,number>(),shield:time()+2,lastAction:-1,lastTrial:-2,lastPing:-5};
 		soldiers.set(player,s);
 		equipStats(s);
 		inventory(s);
 		player.SetAttribute("Piloting",false);
 		hum.Died.Once(()=>{
+			if(match.phase==="live") reserve={round:match.round,stock:s.bag.drones};
+			if(s.pilot) player.SetAttribute("PilotDeath",true);
 			release(s,"dead");
 			for (const gun of s.tools.guns) if (!gun.Parent) gun.Destroy();
 			if (soldiers.get(player)===s) soldiers.delete(player);
@@ -400,6 +477,7 @@ function join(player: Player) {
 		if (s && s.body===body) {release(s,"dead");soldiers.delete(player);}
 	});
 	profile.load();
+	if(!player.Parent) return;
 	if (player.Presence===Enum.PlayerPresence.Connected) respawn();
 	else {
 		const ready=player.GetPropertyChangedSignal("Presence").Connect(()=>{
@@ -415,16 +493,30 @@ players.PlayerRemoving.Connect(player=>{
 	if (s) release(s,"dead");
 	soldiers.delete(player);
 	const profile=profiles.get(player);
+	profile?.session.leave();
 	profile?.save(true);
 	profiles.delete(player);
 });
 task.spawn(()=>{
 	while (true) {
 		task.wait(60);
-		for (const [,profile] of profiles) task.spawn(()=>profile.save());
+		for (const [,profile] of profiles) task.spawn(()=>{
+			const prior=profile.career.Week;
+			profile.rollWeek();
+			if(prior!==profile.career.Week) profile.sync();
+			profile.save();
+		});
 	}
 });
 game.BindToClose(()=>{
-	for (const [,profile] of profiles) profile.save(true);
+	let pending=0;
+	for (const [,profile] of profiles) {
+		pending++;
+		task.spawn(()=>{
+			profile.save(true);
+			pending--;
+		});
+	}
+	while(pending>0) task.wait(.1);
 });
 print("[Lost Signal] Birch Line ready");

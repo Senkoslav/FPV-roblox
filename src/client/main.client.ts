@@ -1,3 +1,5 @@
+import { training, shortcuts } from "./training";
+import { START, clockText } from "../shared/course";
 import { bootprints, snowfall } from "./weather";
 import { woodland } from "./foliage";
 import { bindStance, eyes } from "../shared/stance";
@@ -78,6 +80,7 @@ function updateObservers(now:number) {
 }
 me.GetAttributeChangedSignal("Weapon").Connect(()=>weapons.equip(stat("Weapon")));
 const hud=new Hud(b=>events.FireServer("upgrade",b));
+training();
 const key=Enum.KeyCode;
 const idle=[0,0,0,0];
 interface View {
@@ -120,6 +123,25 @@ const controls=new Controls(action=>{
 	}
 });
 
+let inviteAt=-10;
+shortcuts(action=>{
+	if(hud.menu || controls.paused()) return;
+	const phase=world.GetAttribute("Phase");
+	if(action==="invite") {
+		if(current || time()-inviteAt<5) return;
+		inviteAt=time();
+		const social=game.GetService("SocialService");
+		const [ok,shown]=pcall(()=>{
+			if(!social.CanSendGameInviteAsync(me)) return false;
+			social.PromptGameInvite(me);
+			return true;
+		});
+		if(!ok || !shown) hud.say("ПРИГЛАШЕНИЯ НЕДОСТУПНЫ","INVITES UNAVAILABLE");
+	} else if(action==="trial") {
+		if(!current && phase==="practice") events.FireServer("trial");
+	} else if(phase==="live") events.FireServer("ping",action);
+});
+
 function detach(owner:number,id:number) {
 	lastEnded.set(owner,id);
 	const v=views.get(owner);
@@ -159,10 +181,21 @@ stream.OnClientEvent.Connect((owner:number,id:number,pose:CFrame,velocity:Vector
 	view.seen=time();
 });
 events.OnClientEvent.Connect((action:string,a:unknown,b:unknown,c:unknown,d:number)=>{
+	if (action==="delivered") {
+		const ours=(me.Team?.Name==="Azure")===(a===1);
+		hud.say(ours?"ДОСТАВКА   +10 КОМАНДЕ":"СОПЕРНИК ДОСТАВИЛ ЯЩИК   +10",ours?"DELIVERED   +10 TEAM":"ENEMY DELIVERED   +10");
+	}
+	if (action==="carrying") hud.say("ДОСТАВЬ САМОПИСЕЦ","DELIVER THE RECORDER");
+	if (action==="ping") hud.ping(a as string,b as Vector3);
+	if (action==="finish") {
+		const t=clockText(a as number)+" s";
+		hud.say((b?"РЕКОРД  ":"ФИНИШ  ")+t+"    [T] ЕЩЁ РАЗ",(b?"PERSONAL BEST  ":"FINISH  ")+t+"    [T] RETRY",4);
+	}
 	if (action==="launch") track(a as number,b as number,c as CFrame,d);
 	if (action==="end") {
 		detach(a as number,b as number);
 		if (a!==me.UserId) return;
+		if (c==="retry") hud.say("ТРЕНИРОВКА    [T] ПОВТОРИТЬ","TRAINING    [T] RETRY",3);
 		if (c==="impact") hud.say("FPV   /   ПОДРЫВ","FPV   /   DETONATED",1.1);
 		if (c==="battery") hud.say("АККУМУЛЯТОР РАЗРЯЖЕН","BATTERY EMPTY");
 		if (c==="range" || c==="water") hud.say("СИГНАЛ ПОТЕРЯН","SIGNAL LOST");
@@ -208,7 +241,7 @@ input.InputBegan.Connect((e,busy)=>{
 	if (k===key.V || k===key.DPadLeft) {sound.cycle();weapons.volume(sound.volume());}
 	if (current) {
 		if(k===key.N || k===key.ButtonB) {
-			if(stat("Camera")>0) nv=!nv;
+			if(stat("Camera")>0 || world.GetAttribute("Night")) nv=!nv;
 			else hud.say("ОТКРОЙ ПНВ В МЕНЮ U","UNLOCK NIGHT VISION IN U");
 		}
 		return;
@@ -299,7 +332,7 @@ function pilotCamera(camera:Camera, v: View,dt:number,paused:boolean): Readout {
 	const speed=v.velocity.Magnitude*METRES;
 	sound.update(v.motors,speed,false,paused,dt);
 	if (!paused) sound.warnBattery(v.ttl);
-	const distance=me.Character?.PrimaryPart?.Position.sub(pose.Position).Magnitude??0;
+	const distance=(stat("Gate")>0?START:me.Character?.PrimaryPart?.Position)?.sub(pose.Position).Magnitude??0;
 	return {mode:v.mode,time:v.ttl,speed:speed*3.6,alt:pose.Position.Y*METRES,tilt,nv,range:math.floor(distance*METRES)};
 }
 
@@ -314,6 +347,10 @@ run.BindToRenderStep("LostSignal",Enum.RenderPriority.Camera.Value+1,dt=>{
 	if (!alive || result) hud.menu=aim=trigger=false;
 	if (avatar && avatar!==character && root) {
 		character=avatar;
+		task.spawn(()=>{
+			while(avatar===me.Character && me.GetAttribute("Stock")===undefined) task.wait(.1);
+			if(avatar===me.Character) events.FireServer("ready");
+		});
 		localParts=avatar.GetDescendants().filter((o):o is BasePart=>o.IsA("BasePart"));
 		avatar.DescendantAdded.Connect(o=>{if(avatar===character && o.IsA("BasePart")) localParts.push(o);});
 		yaw=math.rad((me.GetAttribute("Heading") as number)??0);
@@ -333,6 +370,7 @@ run.BindToRenderStep("LostSignal",Enum.RenderPriority.Camera.Value+1,dt=>{
 	}
 	const now=world.GetServerTimeNow();
 	updateObservers(now);
+	weapons.beacon();
 	const reload=alive && !current ? reloadState(me,now) : undefined;
 	weapons.reload(me,stat("Weapon"),reload);
 	let readings: Readout|undefined;
@@ -352,7 +390,7 @@ run.BindToRenderStep("LostSignal",Enum.RenderPriority.Camera.Value+1,dt=>{
 			else {
 				const id=stat("Weapon");
 				if (trigger && locked && WEAPONS[id].auto) fire();
-				first.show(camera,id,aim,reload?.motion,root.AssemblyLinearVelocity.Magnitude,recoil,dt);
+				first.show(camera,id,aim,reload?.motion,root.AssemblyLinearVelocity.Magnitude,recoil,dt,stat("XP")>=60);
 			}
 		} else first.hide();
 		sound.update(idle,0,false,true,dt);

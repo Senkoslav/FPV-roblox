@@ -1,6 +1,7 @@
 // Occupation is signed. A challenger must first neutralize the previous owner.
 export type Side=1|-1;
 export const ROUND=300, BREAK=10, GOAL=200, CAPTURE=5, RADIUS=19;
+export const DUEL_TIME=150, DUEL_GOAL=75;
 export const SITES=[
 	{letter:"A",x:-110,z:68,ru:"Окопы",en:"Trenches"},
 	{letter:"B",x:25,z:25,ru:"Ферма",en:"Farm"},
@@ -36,23 +37,30 @@ export class Match {
 	public red=0;
 	public remaining=0;
 	public sites=[new Site(),new Site(),new Site()];
+	public duel=false;
+	public goal=GOAL;
+	public round=0;
 	private tick=0;
+	public active(i:number) {return !this.duel || i===1;}
 
-	public reset(live:boolean) {
+	public reset(live:boolean,small=false) {
 		this.phase=live?"live":"practice";
-		this.remaining=live?ROUND:0;
+		this.duel=live && small;
+		if(live) this.round++;
+		this.goal=this.duel?DUEL_GOAL:GOAL;
+		this.remaining=live?(this.duel?DUEL_TIME:ROUND):0;
 		this.tick=this.blue=this.red=0;
 		this.sites=[new Site(),new Site(),new Site()];
 	}
 
-	public step(dt:number,both:boolean) {
+	public step(dt:number,both:boolean,small=false) {
 		if (this.phase==="result") {
 			this.remaining-=dt;
-			if (this.remaining<=0) this.reset(both);
+			if (this.remaining<=0) this.reset(both,small);
 			return;
 		}
 		if (this.phase==="practice") {
-			if (both) this.reset(true);
+			if (both) this.reset(true,small);
 			return;
 		}
 		if (!both) { this.reset(false);return; }
@@ -60,14 +68,16 @@ export class Match {
 		this.remaining-=dt;
 		while(this.tick>=1) {
 			this.tick-=1;
-			for (const site of this.sites) {
+			for (let i=0;i<this.sites.size();i++) {
+				if(!this.active(i)) continue;
+				const site=this.sites[i];
 				if (site.contested) continue;
 				if (site.owner===1) this.blue++;
 				if (site.owner===-1) this.red++;
 			}
-			if (this.blue>=GOAL || this.red>=GOAL) break;
+			if (this.blue>=this.goal || this.red>=this.goal) break;
 		}
-		if (this.remaining<=0 || this.blue>=GOAL || this.red>=GOAL) {
+		if (this.remaining<=0 || this.blue>=this.goal || this.red>=this.goal) {
 			this.phase="result";
 			this.remaining=BREAK;
 		}

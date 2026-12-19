@@ -323,4 +323,90 @@ check("Round victory, tie, practice, restart and contested scoring",function()
 	assert(m.phase=="practice" and m.remaining==0)
 end)
 
+local race=load(shared.course)
+local career=load(shared.career)
+check("Gates require an ordered crossing inside the opening",function()
+	local route=race.Course.new()
+	local first=race.GATES[1]
+	local side=Vector3.new(race.APERTURE+.01,0,0)
+	assert(not route:move(first+side+Vector3.zAxis,first+side-Vector3.zAxis,dt))
+	assert(not route:move(first+Vector3.xAxis,first,dt))
+	assert(not route:move(race.GATES[2]+Vector3.zAxis,race.GATES[2]-Vector3.zAxis,dt))
+	for _,gate in race.GATES do
+		assert(route:move(gate+Vector3.zAxis*12,gate-Vector3.zAxis*3,dt))
+	end
+	assert(route:finished() and not route:move(first,first,dt))
+end)
+
+check("New pilot can finish the tutorial in Angle without manual altitude correction",function()
+	local route=race.Course.new()
+	local drone=flight.Aircraft.new(CFrame.new(race.START),"Angle")
+	for i=1,1200 do
+		local before=drone.position
+		drone:step(input(1,0,0,0),empty)
+		route:move(before,drone.position,dt)
+		assert(not drone.failure and drone.position.Y>3)
+		if route:finished() then break end
+	end
+	assert(route:finished() and route:record()>3000 and route:record()<6000)
+end)
+
+check("Duel stays on B for the whole round, then resets to the larger mode",function()
+	local m=rules.Match.new()
+	m:step(.1,true,true)
+	assert(m.duel and m.remaining==150 and m.goal==75 and m.round==1)
+	m.sites[1].owner=1
+	m.sites[3].owner=1
+	m.sites[2].owner=-1
+	m:step(4,true,false)
+	assert(m.duel and m.blue==0 and m.red==4)
+	m:step(71,true,false)
+	assert(m.phase=="result" and m:winner()==-1)
+	m:step(10,true,false)
+	assert(m.round==2 and m.phase=="live" and not m.duel and m.goal==200)
+	m:step(.2,false,true)
+	assert(m.phase=="practice" and m:winner()==0)
+end)
+
+check("Career migration, stale record, invalid data and week rollover",function()
+	local c=career.readCareer({Kills=5,XP=0/0,BestMs=-1})
+	assert(c.XP==0 and c.BestMs==0 and not c.Emblem)
+	career.updateWeek(c,30)
+	assert(career.finishCourse(c,5200) and c.Improved==0)
+	assert(not career.finishCourse(c,5300) and career.finishCourse(c,4800) and c.Improved==1)
+	c.Taken=3
+	career.updateWeek(c,30)
+	assert(c.Emblem and career.challenges(c)==2)
+	local newer=career.readCareer({Week=31,XP=60,BestMs=5000})
+	local merged=career.mergeCareer(newer,c)
+	assert(merged.BestMs==4800 and merged.XP==60 and merged.Emblem and merged.Taken==0)
+	assert(merged.Week==31 and merged.Improved==0)
+	assert(career.weekId(4*86400)==career.weekId(4*86400-1)+1)
+end)
+
+check("Team contribution caps, repeat victims, AFK and once-only delivery rewards",function()
+	local c=career.Contribution.new()
+	assert(c:grant("Capture",1)==40 and c:grant("Finish")==20 and c.earned==60)
+	assert(c:grant("Finish")==0 and c:grant("Kill")==0)
+	assert(career.Contribution.new():grant("Finish")==0)
+	c=career.Contribution.new()
+	assert(c:grant("Capture",0)==40 and c:grant("Capture",0)==40 and c:grant("Capture",0)==0)
+	assert(c:grant("Capture",2)==40)
+	assert(c:grant("Assist",12,0)==15 and c:grant("Kill",12,10)==0 and c:grant("Kill",12,13)==25)
+	assert(c:grant("Scan")==20 and c:grant("Scan")==0)
+	assert(c:grant("Deliver")==20 and c:grant("Deliver")==0)
+end)
+
+check("Optional stock carryover guarantees one FPV and resets at round start",function()
+	local bag=combat.Loadout.new()
+	for _,stock in {0,1,2,3} do
+		bag:reset(0,stock)
+		assert(bag.drones==math.clamp(stock,1,2))
+	end
+	bag:reset(0,0)
+	assert(bag:launch(2) and not bag:launch(4))
+	bag:reset(0)
+	assert(bag.drones==2)
+end)
+
 print(("Lost Signal: %d checks passed"):format(passed))

@@ -1,3 +1,4 @@
+import { GATES, clockText } from "../shared/course";
 import { SITES, RADIUS, GOAL } from "../shared/match";
 import { BRANCHES, magazine, battery, health, movement, Branch, cap, boost, signal, WEAPONS } from "../shared/combat";
 
@@ -129,11 +130,31 @@ export class Hud {
 		return {name,bar,pin,distance};
 	});
 	private pose=label(this.vital,98,8,83,27,11,dim,true);
-	private results=rect(this.screen,0,0,432,185,ink,.035,.5,.5);
+	private results=rect(this.screen,0,0,432,231,ink,.035,.5,.5);
 	private outcome=label(this.results,0,14,432,39,26,pale,true);
 	private totals=label(this.results,0,54,432,36,23,mint,true);
 	private summary=label(this.results,0,99,432,32,14,pale,true);
-	private next=label(this.results,0,139,432,25,14,dim,true);
+	private next=label(this.results,0,189,432,25,14,dim,true);
+	private reward=label(this.results,0,137,432,28,16,orange,true);
+	private signal=rect(this.screen,0,57,330,56,ink,.1,.5);
+	private mission=label(this.signal,0,3,330,25,16,mint,true);
+	private subtitle=label(this.signal,0,27,330,24,13,pale,true);
+	private progress=GATES.map((_,i)=>rect(this.signal,4+81*i,53,79,3,muted));
+	private tasks=rect(this.screen,18,119,191,82,ink,.18);
+	private tier=label(this.tasks,12,5,170,21,13,mint);
+	private objectivesText=label(this.tasks,12,27,170,49,12,pale);
+	private event=rect(this.screen,0,161,320,28,ink,.12,.5);
+	private eventText=label(this.event,0,0,320,28,13,orange,true);
+	private cue=rect(this.screen,0,0,136,25,ink,.2,.5,.5);
+	private cueText=label(this.cue,0,0,136,25,13,mint,true);
+	private pingUntil=0;
+	private pingKind="";
+	private pingAt=Vector3.zero;
+	public ping(kind:string,pos:Vector3) {
+		this.pingKind=kind;
+		this.pingAt=pos;
+		this.pingUntil=time()+4;
+	}
 	private until=0;
 	private flash=0;
 	private latest="";
@@ -148,6 +169,10 @@ export class Hud {
 		this.menuLayer.Size=UDim2.fromScale(1,1);
 		this.menuLayer.Visible=false;
 		this.score.Name="Match";
+		this.signal.Name="Signal";
+		this.tasks.Name="Week";
+		this.cue.Visible=this.signal.Visible=false;
+		this.objectivesText.TextYAlignment=Enum.TextYAlignment.Top;
 		this.results.Name="Results";
 		this.results.Visible=false;
 		this.results.ZIndex=4;
@@ -203,7 +228,7 @@ export class Hud {
 			this.rows.push({bar,text,price,detail});
 			tap(row,()=>upgrade(b));
 		});
-		for (const panel of [this.score,this.results,this.heading,this.bank,this.vital,this.inventory,this.hints,this.console,this.sheet,this.arsenal,this.message]) {
+		for (const panel of [this.event,this.signal,this.tasks,this.score,this.results,this.heading,this.bank,this.vital,this.inventory,this.hints,this.console,this.sheet,this.arsenal,this.message]) {
 			const scale=new Instance("UIScale",panel);
 			this.scales.push(scale);
 		}
@@ -265,19 +290,77 @@ K / J   Season / time`;
 		const you=this.ru?"ВЫ":"YOU";
 		this.left.Text=(blue?you+"  ":"")+left;
 		this.right.Text=right+(blue?"":"  "+you);
-		this.clock.Text=practice?(this.ru?"ТРЕНИРОВКА":"PRACTICE"):string.format("%d:%02d  ·  %d",math.floor(seconds/60),seconds%60,GOAL);
+		this.clock.Text=practice?(this.ru?"ТРЕНИРОВКА":"PRACTICE"):string.format("%d:%02d  ·  %d",math.floor(seconds/60),seconds%60,points("Goal")||GOAL);
 		this.results.Visible=result;
-		this.score.Visible=!result;
+		const duel=world.GetAttribute("Duel")===true;
+		const gate=stat("Gate"), best=stat("BestMs");
+		const starts=points("StartsIn");
+		const trial=gate>0;
+		this.score.Visible=!result && !practice;
+		this.signal.Visible=practice;
+		this.tasks.Visible=this.help && !result && !me.GetAttribute("Piloting");
+		const xp=stat("XP");
+		const badge=me.GetAttribute("Emblem")===true;
+		this.tier.Text=(badge?"★  ":"")+(this.ru?"МАСТЕР ":"MASTERY ")+(math.floor(xp/60)+1)+"    "+xp%60+" / 60 XP";
+		const taken=math.min(3,stat("Taken"))+"/3", intercept=math.min(2,stat("Intercepts"))+"/2";
+		this.objectivesText.Text=(this.ru?"Неделя   •   2 из 3 за ★":"Weekly   •   2 of 3 for ★")+"\n"+(this.ru?"Флаги ":"Flags ")+taken+"   FPV "+intercept+"\n"+(this.ru?"Улучшить время  ":"Beat best  ")+math.min(1,stat("Improved"))+"/1";
+		if(practice) {
+			const elapsed=math.max(0,world.GetServerTimeNow()-stat("TrialStart"));
+			const pad=game.GetService("UserInputService").PreferredInput===Enum.PreferredInput.Gamepad;
+			const key=pad?"[D→]":"[T]";
+			this.mission.Text=starts>0?(this.ru?"СОПЕРНИК НАЙДЕН  •  ":"MATCH STARTS IN  •  ")+starts:
+				trial?(this.ru?"ВОРОТА   ":"GATE   ")+gate+" / "+GATES.size()+"      "+string.format("%.2f s",elapsed):
+				key+(this.ru?"   ВЕРНИ СИГНАЛ":"   RECOVER SIGNAL");
+			this.subtitle.Text=starts>0?(this.ru?"Полный боезапас на старте":"Full loadout on spawn"):
+				trial?(this.ru?"W вперёд   •   Рекорд  ":"W forward   •   Best  ")+clockText(best):
+				(this.ru?"Рекорд  ":"Best  ")+clockText(best)+(this.ru?"      [I] Позвать друга":"      [I] Invite friend");
+			this.progress.forEach((bar,i)=>bar.BackgroundColor3=i<gate-1?mint:i===gate-1?orange:muted);
+		}
+		const beaconTime=points("BeaconTime");
+		const carrier=world.GetAttribute("Carrier");
+		const mine=carrier===me.UserId;
+		const beacon=beaconTime>0 && phase==="live";
+		const tracked=me.GetAttribute("BeaconTarget") as Vector3|undefined;
+		this.event.Visible=beacon;
+		if(beacon) {
+			const scan=stat("Scan");
+			const line=mine?(this.ru?"ДОСТАВЬ САМОПИСЕЦ":"DELIVER THE RECORDER"):
+				carrier!==undefined?(this.ru?"САМОПИСЕЦ ПОДОБРАН":"RECORDER TAKEN"):
+				tracked?(this.ru?"ЗАБЕРИ САМОПИСЕЦ":"RECOVER THE BOX"):
+				me.GetAttribute("Piloting")?(this.ru?"СКАНИРОВАНИЕ  ":"SCANNING  ")+scan+"%":
+				(this.ru?"НАЙДИ ЧЁРНЫЙ ЯЩИК":"LOCATE BLACK BOX");
+			this.eventText.Text=line+"   /   "+beaconTime+" s";
+		}
+		const object=beacon && (mine || carrier===undefined);
+		const target=trial?GATES[gate-1]:object?(tracked??world.GetAttribute("BeaconArea") as Vector3):
+			this.pingUntil>time() && phase==="live"?this.pingAt:undefined;
+		this.cue.Visible=false;
+		if(target && !this.menu) {
+			const [p,visible]=camera.WorldToViewportPoint(target);
+			const v=camera.ViewportSize;
+			const x=p.Z>0?p.X:camera.CFrame.PointToObjectSpace(target).X<0?0:v.X;
+			const dist=math.round(camera.CFrame.Position.sub(target).Magnitude*.28);
+			this.cue.Visible=!trial || dist>2;
+			this.cue.Position=UDim2.fromOffset(math.clamp(x,73,math.max(73,v.X-73)),math.clamp(visible?p.Y-(trial?64:25):v.Y/2,190,math.max(190,v.Y-135)));
+			const what=object?(mine?(this.ru?"БАЗА":"BASE"):tracked?(this.ru?"ЯЩИК":"BOX"):(this.ru?"ПОИСК":"SEARCH")):trial?(this.ru?"ЦЕЛЬ":"GATE"):this.pingKind==="guard"?(this.ru?"ЗАЩИЩАЮ":"DEFENDING"):
+				this.pingKind==="cache"?(this.ru?"ЯЩИК":"CACHE"):(this.ru?"ПОМОЩЬ":"HELP");
+			this.cueText.Text=(x<73?"◀ ":"")+what+"  "+dist+(this.ru?" м":" m")+(x>v.X-73?" ▶":"");
+		}
 		if (result) {
 			this.outcome.Text=left===right?(this.ru?"НИЧЬЯ":"DRAW"):blue===(left>right)?(this.ru?"ПОБЕДА":"VICTORY"):(this.ru?"ПОРАЖЕНИЕ":"DEFEAT");
 			this.totals.Text=left+"     /     "+right;
 			this.summary.Text=(this.ru?"Захваты  ":"Captures  ")+stat("Captures")+(this.ru?"     Помощь  ":"     Assists  ")+stat("Assists")+(this.ru?"     Очки  ":"     Score  ")+stat("Score");
+			const skin=xp>=60?(this.ru?"КАМУФЛЯЖ «МОХ»":"MOSS CAMO"):(this.ru?"До окраски ":"Camo in ")+(60-xp)+" XP";
+			this.reward.Text="+"+stat("RoundXP")+" XP   •   "+skin;
+			this.summary.Text+="    [I] "+(this.ru?"Друг":"Invite");
 			this.next.Text=(this.ru?"Следующий раунд через ":"Next round in ")+seconds+(this.ru?" с":" s");
 		}
 		const stance=me.GetAttribute("Stance");
 		this.pose.Text=stance==="Crouch"?(this.ru?"ПРИСЕД":"CROUCH"):stance==="Prone"?(this.ru?"ЛЁЖА":"PRONE"):stance==="Sprint"?(this.ru?"БЕГ":"SPRINT"):"";
 		SITES.forEach(({x,z,letter,ru,en},i)=>{
 			const {bar,name,pin,distance}=this.siteBars[i];
+			name.Visible=bar.Visible=!duel || i===1;
+			if(duel && i!==1) {pin.Visible=false;return;}
 			const meter=points(letter+"Meter");
 			const owner=points(letter+"Owner");
 			const contest=world.GetAttribute(letter+"Conflict")===true;
@@ -290,7 +373,7 @@ K / J   Season / time`;
 			name.TextColor3=distance.TextColor3=tint;
 			const [pos,visible]=camera.WorldToViewportPoint(new Vector3(x,12,z));
 			const v=camera.ViewportSize;
-			pin.Visible=visible && !result && !this.menu && !close && pos.X>34 && pos.X<v.X-34 && pos.Y>120*ratio && pos.Y<v.Y-125*ratio;
+			pin.Visible=visible && !trial && !result && !this.menu && !close && pos.X>34 && pos.X<v.X-34 && pos.Y>120*ratio && pos.Y<v.Y-125*ratio;
 			pin.Position=UDim2.fromOffset(pos.X,pos.Y);
 			distance.Text=letter+"  "+math.round(delta.Magnitude*.28)+(this.ru?"м":"m");
 		});
@@ -363,17 +446,20 @@ K / J   Season / time`;
 		this.console.Visible=!!drone;
 		this.inventory.Visible=!drone;
 		this.center.Visible=alive && !this.menu && reload===undefined;
-		this.hints.Visible=this.help && alive && reload===undefined;
+		this.hints.Visible=this.help && alive && reload===undefined && world.GetAttribute("Phase")!=="result";
 		this.keys.Text=drone?(this.ru?"WASD наклон   Q/E курс   Space/Shift высота   M режим   N ПНВ   X выход":"WASD tilt   Q/E yaw   Space/Shift lift   M mode   N NV   X exit")
 			:(this.ru?"ЛКМ огонь     ПКМ прицел     R перезарядка     2 запуск FPV     H скрыть":"LMB fire     RMB aim     R reload     2 launch FPV     H hide");
+		if(!drone && world.GetAttribute("Phase")==="live")
+			this.keys.Text=(world.GetAttribute("Duel")?(this.ru?"Захвати B":"Capture B"):(this.ru?"Захвати A B C":"Capture A B C"))+
+				(this.ru?"   •   2 FPV    F защита    G помощь    B ящик    I друг":"   •   2 FPV    F defend    G help    B cache    I invite");
 		if (drone) {
 			this.data.TextColor3=drone.time<=8?red:mint;
 			this.data.Text=drone.mode.upper()+"    "+math.ceil(drone.time)+" s    "+math.round(drone.speed)+" km/h    "+math.floor(drone.alt)+" m";
-			this.data2.Text=(drone.nv?"NV   ":"FPV   ")+drone.tilt+"°      V  "+math.round(volume*100)+"%      "+drone.range+" / "+signal(stat("Range"))+" m";
+			this.data2.Text=(drone.nv?"NV   ":"FPV   ")+drone.tilt+"°      V  "+math.round(volume*100)+"%      "+drone.range+" / "+(stat("Gate")>0?68:signal(stat("Range")))+" m";
 		}
 		const empty=stock===0 && !drone;
-		this.message.Visible=!alive || this.until>now || empty;
-		this.note.Text=!alive?(this.ru?"ВОЗРОЖДЕНИЕ…":"RESPAWNING…"):this.until>now?this.latest:
+		this.message.Visible=!this.results.Visible && (!alive || this.until>now || (empty && stat("Gate")===0));
+		this.note.Text=!alive?(me.GetAttribute("PilotDeath")?(this.ru?"ОПЕРАТОР ПОГИБ • ИЩИ УКРЫТИЕ":"PILOT DOWN • LAUNCH FROM COVER"):(this.ru?"ВОЗРОЖДЕНИЕ…":"RESPAWNING…")):this.until>now?this.latest:
 			(this.ru?"НЕТ ДРОНОВ   /   НАЙДИ ЯЩИК И ЗАЖМИ E":"OUT OF DRONES   /   HOLD E AT A CACHE");
 		this.nearest(camera,stock,drone!==undefined,alive);
 		if (this.menu) this.shop();

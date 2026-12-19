@@ -17,7 +17,8 @@ const clips:Sample[]=[
 	[18806264380,.03,.245,.79,1,2], // pull
 	[18806295412,.08,.36,.83,1,2],  // return
 	[9113630798,.29,.88,.29,1,4],   // spent casing
-	[9113104517,.215,.49,.21,.92,2],// grip
+	[9113104517,.215,.49,.21,.92,2],  // grip
+	[9125531715,.17,.55,.42,1.35,1], // recorder locator
 ];
 export const SHOT_COUNT=4;
 const remove=4,insert=5,pull=6,release=7,brass=8,grip=9;
@@ -65,6 +66,15 @@ export class WeaponAudio {
 	public volume(level:number) {
 		this.bus.Volume=level;
 		if (this.listener.Parent!==world.CurrentCamera) this.listener.Parent=world.CurrentCamera;
+	}
+
+	private nextBeacon=0;
+	public beacon() {
+		if(time()<this.nextBeacon) return;
+		this.nextBeacon=time()+1.35;
+		const box=world.FindFirstChild("Recorder");
+		if(box && box.IsA("Model") && world.GetAttribute("Carrier")===undefined)
+			this.play(10,box.GetPivot().Position);
 	}
 
 	public play(index:number,pos?:Vector3,rate=1) {
