@@ -1,3 +1,5 @@
+import { bootprints, snowfall } from "./weather";
+import { woodland } from "./foliage";
 import { bindStance, eyes } from "../shared/stance";
 import { FirstPerson } from "./firstPerson";
 import { METRES, Mode } from "../shared/flight";
@@ -19,6 +21,9 @@ const shared=game.GetService("ReplicatedStorage");
 const events=shared.WaitForChild("Combat") as RemoteEvent;
 const stream=shared.WaitForChild("Telemetry") as UnreliableRemoteEvent;
 if (!game.IsLoaded()) game.Loaded.Wait();
+task.spawn(woodland);
+task.spawn(snowfall);
+bootprints();
 for (const kind of [Enum.CoreGuiType.Backpack,Enum.CoreGuiType.Health,Enum.CoreGuiType.Chat,Enum.CoreGuiType.PlayerList])
 	starter.SetCoreGuiEnabled(kind,false);
 const sound=new MotorAudio();

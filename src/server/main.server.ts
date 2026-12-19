@@ -2,7 +2,7 @@ import { advance, assign, match, credit, resetScore, spawnPoint } from "./object
 import { bindStance, eyes } from "../shared/stance";
 import { Aircraft, STEP, RADIUS, Sticks, METRES } from "../shared/flight";
 import { Loadout, WEAPONS, signal, boost, battery, health, movement, damageAt, upgrade, validAxis } from "../shared/combat";
-import { landscape, season } from "./environment";
+import { landscape, season, illuminate } from "./environment";
 import { buildArena, enablePractice, targets, resetSupplies } from "./arena";
 import { clearPath, launchAt } from "./geometry";
 import { outfit, issue, pilotPose } from "./equipment";
@@ -19,13 +19,7 @@ let lastWeather=-10;
 let lastClock=-10;
 function lightCycle() {
 	lastClock=time();
-	const light=game.GetService("Lighting");
-	const dark=light.ClockTime>6;
-	light.ClockTime=dark?1.5:16.1;
-	light.Brightness=dark?.44:2.85;
-	light.Ambient=dark?Color3.fromRGB(28,36,53):Color3.fromRGB(54,61,73);
-	light.OutdoorAmbient=dark?Color3.fromRGB(37,49,71):Color3.fromRGB(125,132,145);
-	world.SetAttribute("Night",dark);
+	illuminate(!world.GetAttribute("Night"));
 }
 function cycle() {
 	lastWeather=time();

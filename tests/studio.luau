@@ -13,11 +13,55 @@ local function floorAt(z, expected)
 	end
 	error("Unexpected terrain at "..z.." expected "..tostring(expected))
 end
+local function checkAccess(winter)
+	local filter=RaycastParams.new()
+	filter.FilterType=Enum.RaycastFilterType.Include
+	filter.FilterDescendantsInstances={yard,workspace.Arena,workspace.Terrain}
+	filter.RespectCanCollide=true
+	local function groundAt(p,height,name)
+		local hit=workspace:Raycast(p,Vector3.new(0,-12,0),filter)
+		assert(hit and math.abs(hit.Position.Y-height)<.66,name.." at "..tostring(p).." obstructed or uneven: "..tostring(hit and hit.Instance))
+	end
+	local stairs,drops,caps=0,0,0
+	for _,step in yard.Trenches:GetChildren() do
+		if step.Name=="Step" then
+			groundAt(step.Position+Vector3.yAxis*6,step.Position.Y+.6,"Stair")
+			stairs+=1
+		end
+	end
+	for _,drop in workspace.Arena.Supplies:GetChildren() do
+		local p=drop.Cache.Position
+		for _,d in {Vector3.zAxis,-Vector3.zAxis,Vector3.xAxis,-Vector3.xAxis} do
+			groundAt(p+Vector3.yAxis*4+d*3.6,0,drop.Name)
+		end
+		drops+=1
+	end
+	for _,v in {{34,5,82},{-193,138,53},{157,-189,47},{-169,-138,48}} do
+		local p=Vector3.new(v[1],3,v[2])
+		local cf=geometry.launchAt(yard,CFrame.new(p),Vector3.zAxis)
+		assert(cf.Y>17 and not geometry.clearPath(cf.Position,p,{}),"Unsafe launch at "..tostring(p))
+		for _,side in {-1,1} do
+			groundAt(p+Vector3.zAxis*v[3]*.5*side,0,"Door")
+		end
+	end
+	for _,item in yard:GetDescendants() do
+		if item.Name=="Roof snow" then
+			assert(item.Transparency==(winter and 0 or 1) and not item.CanQuery and not item.CanCollide)
+			caps+=1
+		elseif item.Name=="Roof" then
+			assert(item.Material~=Enum.Material.Snow and item.CanCollide)
+		end
+	end
+	assert(stairs==64 and drops==6 and caps==14)
+	return {stairs,drops,caps}
+end
 env.landscape(yard)
+require(game.ServerScriptService.TS.arena).buildArena(function() return false end)
 assert(workspace.Terrain.Decoration and workspace.Terrain.GrassLength<.3)
 local leaves=yard.Windbreaks:FindFirstChild("CrownLeaves")
 assert(leaves and leaves.Transparency==0)
 assert(math.abs(floorAt(123,Enum.Material.Grass))<.5,"Summer ground too high")
+checkAccess(false)
 local floor=floorAt(68,Enum.Material.Ground)
 assert(math.abs(floor+8)<1,"Trench floor "..floor)
 assert(workspace.Terrain:FindFirstChildOfClass("Clouds") and workspace.GlobalWind.Magnitude>0)
@@ -30,6 +74,7 @@ assert(not geometry.clearPath(roof.Position,Vector3.new(34,3,12),{}),"Roof shoul
 env.season(true)
 assert(math.abs(floorAt(123,Enum.Material.Snow))<.5 and workspace:GetAttribute("Winter"))
 assert(math.abs(floorAt(68,Enum.Material.Ground)-floor)<.5)
+checkAccess(true)
 assert(leaves.Transparency==1)
 local indoors=workspace:Raycast(Vector3.new(34,8,12),Vector3.new(0,-14,0),terrain)
 assert(indoors and indoors.Material==Enum.Material.Ground and math.abs(indoors.Position.Y)<.5,"Shelter floor")

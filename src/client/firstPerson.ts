@@ -2,7 +2,7 @@ import { handling, Motion } from "./handling";
 import { WEAPONS } from "../shared/combat";
 
 const rest=handling(0,false);
-const steel="2c3539", edge="515b60", black="161e22", khaki="707354", gloves="403d32";
+const steel="465054", edge="6c7475", black="272e30", khaki="707354", gloves="534f40";
 function piece(model: Model,name:string,c:CFrame,size:Vector3,color:string,material:Enum.Material=Enum.Material.Metal) {
 	const part=new Instance("Part");
 	part.Name=name;
@@ -27,13 +27,23 @@ function weaponModel(id:number) {
 	const long=id>0;
 	model.PrimaryPart=add("Receiver",0,0,0,.26,.23,.6,long?khaki:black);
 	add("Slide",0,.125,-len*.24,.263,.172,len*.63,steel);
-	add("Rear",0,.114,.31,.248,.17,.07,black);
+	add("Rear",0,.114,.31,.248,.17,.07,steel);
+	add("Backplate",0,.11,.348,.175,.13,.017,black);
+	for(let i=0;i<4;i++) add("Backplate",0,.158-.027*i,.36,.15,.008,.009,steel);
+	for(const side of [-1,1]) {
+		const bevel=add("Bevel",side*.12,.196,-len*.24,.033,.026,len*.625,edge);
+		bevel.CFrame=bevel.CFrame.mul(CFrame.Angles(0,0,-side*.68));
+		add("Guide",side*.13,.031,-.018,.012,.014,.61,edge);
+	}
 	add("Rail",0,.21,-len*.23,.17,.032,.64*len,edge);
 	add("Sight",0,.245,-len*.51,.04,.074,.05,"ff8c35",Enum.Material.Neon);
 	for(const s of [-1,1]) {
 		add("Notch",s*.088,.244,.234,.063,.078,.115,black);
 		add("Dot",s*.088,.25,.294,.023,.023,.01,"a3fdd8",Enum.Material.Neon);
-		for(let i=0;i<6;i++) add("Groove",s*.135,.115,.214-i*.038,.016,.133,.014,edge);
+		for(let i=0;i<7;i++) {
+			const rib=add("Groove",s*.135,.109,.212-i*.034,.012,.124,.016,black);
+			rib.CFrame=rib.CFrame.mul(CFrame.Angles(-.24,0,0));
+		}
 	}
 	const barrel=add("Barrel",0,.084,-len*.61,len*.32,.132,.132,black);
 	barrel.Shape=Enum.PartType.Cylinder;
@@ -65,6 +75,12 @@ function weaponModel(id:number) {
 	const support=long?-len*.39:-.06;
 	const left=add("Off hand",-.187,-.23,support,.293,.375,.385,gloves,Enum.Material.Fabric);
 	left.CFrame=left.CFrame.mul(CFrame.Angles(0,0,-.2));
+	for(let i=0;i<3;i++) {
+		const pad=add("Knuckle",-.294,-.153-i*.088,support-.095,.137,.086,.165,black,Enum.Material.Leather);
+		pad.CFrame=pad.CFrame.mul(CFrame.Angles(0,.35,-.2));
+	}
+	const thumb=add("Thumb",-.206,-.074,support+.053,.126,.125,.32,gloves,Enum.Material.Leather);
+	thumb.CFrame=thumb.CFrame.mul(CFrame.Angles(-.19,.24,.31));
 	add("Cuff",-.345,-.385,support+.164,.38,.16,.38,black,Enum.Material.Fabric);
 	for(let i=0;i<3;i++) add("Left finger",-.084,-.175-i*.076,support-.14,.289,.066,.148,black,Enum.Material.Fabric);
 	const forearm=add("Left sleeve",-.634,-.647,support+.51,.45,.44,1.29,khaki,Enum.Material.Fabric);
@@ -74,8 +90,8 @@ function weaponModel(id:number) {
 		if (!item.IsA("Part")) continue;
 		const name=item.Name;
 		if (name==="Magazine" || name==="Base plate" || name==="Mag rib") mags.set(item,item.CFrame);
-		if (name==="Bolt" || (!long && ["Slide","Rear","Groove","Sight","Notch","Dot","Rail","Ejection port"].includes(name))) slides.set(item,item.CFrame);
-		if (name==="Off hand" || name==="Cuff" || name==="Left finger") hand.set(item,left.CFrame.ToObjectSpace(item.CFrame));
+		if (name==="Bolt" || (!long && ["Slide","Rear","Backplate","Bevel","Groove","Sight","Notch","Dot","Rail","Ejection port"].includes(name))) slides.set(item,item.CFrame);
+		if (["Off hand","Cuff","Left finger","Knuckle","Thumb"].includes(name)) hand.set(item,left.CFrame.ToObjectSpace(item.CFrame));
 	}
 	const palm=left.CFrame;
 	const muzzle=add("Flash",0,.084,-len*.77-.09,.135,.135,.3,"ffca5b",Enum.Material.Neon);

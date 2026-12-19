@@ -36,7 +36,7 @@ export function buildArena(pickup: (player: Player, box: Part) => boolean) {
 	// A first-person camera may have a nearby crate just outside the viewport.
 	const collectors=new Map<Part,(player:Player)=>void>();
 	let i = 0;
-	for (const coords of [[-102,116],[25,32],[-110,55],[162,-114],[127,-75],[148,132]]) {
+	for (const coords of [[-102,116],[25,32],[-110,52],[162,-114],[127,-72],[146,146]]) {
 		const p = new Vector3(coords[0],1.22,coords[1]);
 		const g = new Instance("Model");
 		g.Name = "Drop"+(++i);
@@ -100,8 +100,21 @@ export function buildArena(pickup: (player: Player, box: Part) => boolean) {
 		const p=new Vector3(x,2, z);
 		const slab=solid(arena,"Barricade",p,new Vector3(8,4,2.3),"87877d",true);
 		slab.Material=Enum.Material.Concrete;
-		for (const s of [-1,1])
-			solid(arena,"Stripe",p.add(new Vector3(s*2.7,0,0)),new Vector3(0.64,4.05,2.35),"d59032");
+		for (const s of [-1,1]) {
+			const stripe=solid(arena,"Stripe",p.add(new Vector3(s*2.7,0,0)),new Vector3(.61,4.05,2.35),"b58a4d");
+			stripe.Material=Enum.Material.Concrete;
+			const foot=solid(arena,"Foot",p.add(new Vector3(s*2.7,-1.7,0)),new Vector3(1.34,.66,3.18),"58594f");
+			foot.Material=Enum.Material.Concrete;
+			for(const y of [-.85,.85]) {
+				const tie=solid(arena,"Tie",p.add(new Vector3(s*1.67,y,0)),new Vector3(2.34,.17,.17),"413f39");
+				tie.Shape=Enum.PartType.Cylinder;
+				tie.CFrame=tie.CFrame.mul(CFrame.Angles(0,math.pi/2,0));
+			}
+			for(const f of [-1,1]) {
+				solid(arena,"Lug",p.add(new Vector3(s*2.1+f*.23,2.2,0)),new Vector3(.096,.41,.097),"594232");
+			}
+			solid(arena,"Lug",p.add(new Vector3(s*2.1,2.4,0)),new Vector3(.54,.094,.1),"594232");
+		}
 	}
 	return (player: Player,position: Vector3)=>{
 		for (const [box,collect] of collectors) {

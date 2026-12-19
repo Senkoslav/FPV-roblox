@@ -44,6 +44,44 @@ check("Place contains player, server, runtime, trenches, tree belts and shelters
 	end
 end)
 
+check("Seasonal roof skins, shelter details and stair geometry",function()
+	local steps,roofs=0,0
+	for _,g in yard:GetChildren() do
+		if g.Name=="Shelter" then
+			local snow,solid=0,0
+			for _,part in g:GetChildren() do
+				if part.Name=="Roof snow" then
+					assert(not part.CanQuery and not part.CanCollide and part.Transparency==1)
+					snow+=1
+				elseif part.Name=="Roof" then
+					assert(part.CanCollide)
+					solid+=1
+				end
+			end
+			assert(snow==solid and solid>=2 and g:FindFirstChild("Drum") and g:FindFirstChild("Gable"))
+			roofs+=solid
+		end
+	end
+	for _,item in yard.Trenches:GetChildren() do
+		if item.Name=="Step" then
+			assert(item.CanCollide and item.Size.Z>=8)
+			steps+=1
+		end
+	end
+	assert(steps==64 and roofs==14)
+end)
+
+check("Foliage fallback preserves targeting and collision",function()
+	local counts={CrownLeaves=0,Fir=0,Skirt=0}
+	for _,p in yard:GetDescendants() do
+		if counts[p.Name] then
+			assert(not p.CanCollide and not p.CanQuery and p:FindFirstChild("Canopy"))
+			counts[p.Name]+=1
+		end
+	end
+	assert(counts.CrownLeaves>100 and counts.Fir>100 and counts.Skirt==2*counts.Fir)
+end)
+
 check("Stick deadzone, signed response and saturation",function()
 	assert(flight.expo(0.06)==0 and flight.expo(-0.09)==0)
 	assert(flight.expo(0.6)<0.6 and flight.expo(0.6)>0)
