@@ -55,7 +55,8 @@ export function mergeCareer(old:Career,now:Career) {
 }
 
 export type Merit="Capture"|"Kill"|"Assist"|"Intercept"|"Finish"|"Scan"|"Deliver";
-const awards={Capture:40,Kill:25,Assist:15,Intercept:15,Finish:20,Scan:20,Deliver:20};
+export const MASTERY_STEP=60;
+export const awards={Capture:40,Kill:25,Assist:15,Intercept:15,Finish:20,Scan:20,Deliver:20};
 export class Contribution {
 	public earned=0;
 	private flags=[0,0,0];

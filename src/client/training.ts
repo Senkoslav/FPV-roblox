@@ -36,7 +36,7 @@ export function training() {
 	const markers=GATES.map(gate);
 	function show() {
 		const active=(me.GetAttribute("Gate") as number)??0;
-		const solo=world.GetAttribute("Phase")==="practice";
+		const solo=world.GetAttribute("Phase")==="practice" && (active>0 || !me.GetAttribute("Piloting"));
 		markers.forEach(({frame,lights},i)=>{
 			const focus=i+1===math.max(active,1);
 			const visible=solo && (focus || (active>0 && i===active));
@@ -49,6 +49,7 @@ export function training() {
 	}
 	world.GetAttributeChangedSignal("Phase").Connect(show);
 	me.GetAttributeChangedSignal("Gate").Connect(show);
+	me.GetAttributeChangedSignal("Piloting").Connect(show);
 	show();
 }
 

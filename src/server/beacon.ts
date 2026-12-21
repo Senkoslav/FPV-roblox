@@ -15,7 +15,7 @@ interface Runner {
 	body:Model;
 	root:BasePart;
 	hum:Humanoid;
-	pilot?:{core:Part};
+	pilot?:{core:Part;tank?:unknown};
 }
 
 // One optional side objective, on the same server as the main round.
@@ -128,7 +128,7 @@ export class Beacon {
 					this.locks.clear();
 					return;
 				}
-			} else if(!this.spotted.has(side(p))) {
+			} else if(!u.pilot.tank && !this.spotted.has(side(p))) {
 				const pose=u.pilot.core.CFrame;
 				const path=this.place.sub(pose.Position);
 				const focused=path.Magnitude<105 && pose.LookVector.Dot(path.Unit)>.91 && clearPath(pose.Position,this.place,[u.body]);

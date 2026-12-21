@@ -9,6 +9,9 @@ import { buildArena, enablePractice, targets, resetSupplies } from "./arena";
 import { clearPath, launchAt } from "./geometry";
 import { outfit, issue, pilotPose } from "./equipment";
 import { Profile } from "./profiles";
+import { fleet, orbit, REAPER, TANK, validCraft } from "../shared/fleet";
+import { Tank } from "./tanks";
+import { armorConfig } from "../shared/armor";
 
 const players = game.GetService("Players");
 const world = game.GetService("Workspace");
@@ -42,6 +45,10 @@ stream.Name="Telemetry";
 stream.Parent=storage;
 const neutral: Sticks={pitch:0,roll:0,yaw:0,lift:0};
 interface Flight {
+	craft:number;
+	lastMove:number;
+	tank?:Tank;
+	focus:Vector3;
 	id: number;
 	ship: Aircraft;
 	control: Sticks;
@@ -73,6 +80,11 @@ interface Soldier {
 const soldiers = new Map<Player,Soldier>();
 const profiles = new Map<Player,Profile>();
 const drones = new Map<BasePart,Soldier>();
+const tanks=new Map<number,Tank>();
+function resetTanks() {
+	for(const [,tank] of tanks) tank.model.Destroy();
+	for(const team of [1,-1]) tanks.set(team,new Tank(team,match.duel,match.phase==="practice"));
+}
 const beacon=new Beacon();
 let serial=0;
 const roster=new Set<Player>();
@@ -108,6 +120,8 @@ function release(s: Soldier, reason: string) {
 	const f=s.pilot;
 	if (!f) return;
 	s.pilot=undefined;
+	if(f.tank) f.tank.exit(s.body,s.hum);
+	if(f.tank && reason==="cancel") reason="park";
 	if(f.course) {
 		s.player.SetAttribute("Gate",0);
 		s.player.SetAttribute("TrialStart",undefined);
@@ -125,6 +139,7 @@ function damage(attacker: Soldier, model: Model, amount: number) {
 	if (model===attacker.body || amount<=0) return;
 	const other=players.GetPlayerFromCharacter(model);
 	const victim=other && soldiers.get(other);
+	if(victim?.pilot?.tank) return;
 	if (!victim && model.Parent!==targets) return;
 	if (victim && match.phase!=="live") return;
 	if (victim && (victim.shield>time() || victim.player.Team===attacker.player.Team)) return;
@@ -150,13 +165,55 @@ function damage(attacker: Soldier, model: Model, amount: number) {
 		if (victim?.pilot) {victim.player.SetAttribute("PilotDeath",true);release(victim,"dead");}
 	}
 }
-function explode(s: Soldier, direct?: Instance) {
+function hitTank(s:Soldier,part:Instance,amount?:number,point?:Vector3) {
+	for(const [team,tank] of tanks) {
+		if(!part.IsDescendantOf(tank.model)) continue;
+		if(side(s.player)===team || tank.armor.hp<=0) return true;
+		const zone=tank.hit(part,amount,s.pilot?.craft);
+		const hp=tank.armor.hp;
+		events.FireClient(s.player,"armor",hp,zone,amount===undefined);
+		if(point) events.FireAllClients("armorContact",point,zone);
+		if(amount===undefined) {
+			credit(s.player,"TankHits",armorConfig.hitPoints);
+			if(hp===0) credit(s.player,"TanksDestroyed",armorConfig.killPoints);
+		}
+		if(hp===0) {
+			const driver=tank.driver && soldiers.get(tank.driver);
+			if(driver) release(driver,"destroyed");
+			events.FireAllClients("wreck",tank.pose);
+			tank.model.Destroy();
+			task.delay(armorConfig.respawn,()=>{
+				if(tanks.get(team)===tank) tanks.set(team,new Tank(team,match.duel,match.phase==="practice"));
+			});
+		}
+		return true;
+	}
+	return false;
+}
+function cannon(s:Soldier,tank:Tank) {
+	if(!tank.fire()) return;
+	const filter=new RaycastParams();
+	filter.FilterDescendantsInstances=[tank.model,s.body];
+	const origin=tank.sight.PointToWorldSpace(new Vector3(0,0,7.32));
+	const line=tank.sight.LookVector.mul(armorConfig.shotRange);
+	const ray=world.Raycast(origin,line,filter);
+	const point=ray?.Position??origin.add(line);
+	events.FireAllClients("cannon",tank.sight,point,s.player.UserId);
+	if(!ray) return;
+	events.FireAllClients("burst",point);
+	if(hitTank(s,ray.Instance,armorConfig.shell)) return;
+	const model=ray.Instance.FindFirstAncestorOfClass("Model");
+	if(model) damage(s,model,armorConfig.crewShotDamage);
+}
+function explode(s: Soldier, direct?: BasePart,point?:Vector3) {
 	const f=s.pilot;
 	if (!f) return;
 	if(f.course) {release(s,"retry");return;}
 	const origin=f.ship.position;
-	release(s,"impact");
-	events.FireAllClients("burst",origin);
+	const armorHit=f.craft!==REAPER && direct!==undefined && hitTank(s,direct,undefined,point??direct.GetClosestPointOnSurface(origin));
+	release(s,armorHit?"armor":"impact");
+	if(!armorHit) events.FireAllClients("burst",origin);
+	if(f.craft===REAPER || armorHit) return;
 	const hit=(model: Model)=>{
 		const root=model.PrimaryPart;
 		if (!root || model===s.body) return;
@@ -167,13 +224,24 @@ function explode(s: Soldier, direct?: Instance) {
 	for (const [,victim] of soldiers) hit(victim.body);
 	for (const model of targets.GetChildren()) if (model.IsA("Model")) hit(model);
 }
-function startFlight(s: Soldier, heading: Vector3,trial=false) {
+function startFlight(s: Soldier, heading: Vector3,trial=false,craft=0) {
+	const spec=fleet[craft];
+	let tank:Tank|undefined;
+	if(craft===TANK) {
+		for(const [team,t] of tanks) {
+			if(t.driver || t.armor.hp<=0 || (match.phase!=="practice" && team!==side(s.player))) continue;
+			const distance=t.pose.Position.sub(s.root.Position).Magnitude;
+			if(distance<=armorConfig.entryRadius && (!tank || distance<tank.pose.Position.sub(s.root.Position).Magnitude)
+				&& clearPath(s.root.Position,t.pose.Position,[s.body,t.model])) tank=t;
+		}
+		if(!tank) {events.FireClient(s.player,"busyTank");return;}
+	}
 	if(beacon.carrying(s.player)) {
 		events.FireClient(s.player,"carrying");
 		return;
 	}
 	if(trial && (match.phase!=="practice" || roster.size()!==1 || time()-s.lastTrial<1)) return;
-	if (!trial && s.bag.drones===0) {
+	if (!trial && !tank && s.bag.drones===0) {
 		events.FireClient(s.player,"empty");
 		return;
 	}
@@ -181,40 +249,42 @@ function startFlight(s: Soldier, heading: Vector3,trial=false) {
 		events.FireClient(s.player,"ground");
 		return;
 	}
-	const start=trial?new CFrame(START):launchAt(yard,s.root.CFrame,heading);
-	if (!trial && !s.bag.launch(time())) return;
+	const start=tank?tank.sight:craft===REAPER?orbit(0).pose:trial?new CFrame(START):launchAt(yard,s.root.CFrame,heading);
+	if (!trial && !tank && !s.bag.launch(time())) return;
 	if(trial) {
 		s.lastTrial=time();
 		s.player.SetAttribute("Gate",1);
 		s.player.SetAttribute("TrialStart",world.GetServerTimeNow()+.85);
 	}
-	s.profile.session.once("FirstLaunch",trial?"course":"field");
+	if(!tank) s.profile.session.once("FirstLaunch",trial?"course":"field");
 	if(match.phase==="live") s.profile.session.action(match.round);
 	s.shield=0;
-	if (s.player.GetAttribute("Stance")==="Sprint") posture(s,"Stand");
+	if (tank || s.player.GetAttribute("Stance")==="Sprint") posture(s,"Stand");
 	s.hum.UnequipTools();
-	s.root.Anchored=true;
+	if(tank) tank.enter(s.player,s.body,s.hum);
+	else s.root.Anchored=true;
 	s.player.SetAttribute("Piloting",true);
 	inventory(s);
 	const core = new Instance("Part");
 	core.Name="FPV_"+s.player.UserId;
 	core.Shape=Enum.PartType.Ball;
-	core.Size=new Vector3(1.34,1.34,1.34);
+	core.Size=craft===REAPER?new Vector3(12,2,12):new Vector3(1.34,1.34,1.34);
+	if(tank) core.CanQuery=false;
 	core.Anchored=true;
 	core.CanCollide=core.CanTouch=false;
 	core.Transparency=1;
 	core.CFrame=start;
 	core.Parent=world;
-	drones.set(core,s);
+	if(!tank) drones.set(core,s);
 	const filter=new RaycastParams();
-	filter.FilterDescendantsInstances=trial?[s.body,core,targets]:[s.body,core];
+	filter.FilterDescendantsInstances=trial?[s.body,core,targets,...[...tanks].map(entry=>entry[1].model)]:[s.body,core];
 	const overlap=new OverlapParams();
 	overlap.FilterDescendantsInstances=[s.body,core];
 	const id=++serial;
-	const timeLeft=trial?LIMIT:battery(s.profile.stats.Drone);
+	const timeLeft=trial?LIMIT:tank?0:craft===REAPER?50:battery(s.profile.stats.Drone)*spec.endurance;
 	core.SetAttribute("FlightId",id);
-	s.pilot={id,core,filter,overlap,timeLeft,course:trial?new Course():undefined,ship:new Aircraft(start,"Angle",trial?1:boost(s.profile.stats.Speed)),clearPose:pilotPose(s.body),armedAt:time()+0.85,control:neutral,lastInput:0};
-	events.FireAllClients("launch",s.player.UserId,id,start,timeLeft);
+	s.pilot={id,craft,tank,lastMove:time()+.85,focus:Vector3.zero,core,filter,overlap,timeLeft,course:trial?new Course():undefined,ship:new Aircraft(start,"Angle",trial?1:boost(s.profile.stats.Speed)*spec.speed),clearPose:tank?()=>{}:pilotPose(s.body),armedAt:time()+0.85,control:neutral,lastInput:0};
+	events.FireAllClients("launch",s.player.UserId,id,start,timeLeft,craft);
 }
 function shoot(s: Soldier, target: Vector3) {
 	const head=s.body.FindFirstChild("Head") as BasePart;
@@ -238,6 +308,7 @@ function shoot(s: Soldier, target: Vector3) {
 	const muzzle=(gun.FindFirstChild("Muzzle")??gun.FindFirstChild("Barrel")) as BasePart|undefined;
 	events.FireAllClients("shot",muzzle?.Position??origin,ray ? ray.Position : origin.add(range),s.bag.weapon,s.player.UserId);
 	if (!ray) return;
+	if(hitTank(s,ray.Instance,armorConfig.bullet)) return;
 	const owner=drones.get(ray.Instance);
 	if (owner) {
 		if(owner.player.Team!==s.player.Team && !owner.pilot?.course) {
@@ -276,21 +347,23 @@ events.OnServerEvent.Connect((player,action,value,vector,lift)=>{
 	if (action==="ping" && match.phase==="live" && now-s.lastPing>=3 &&
 		(value==="guard" || value==="help" || value==="cache")) {
 		s.lastPing=now;
-		const at=f?.ship.position??s.root.Position;
+		const at=f?.craft===REAPER?f.focus:f?.ship.position??s.root.Position;
 		for (const mate of roster) if(mate.Team===player.Team) events.FireClient(mate,"ping",value,at);
 		return;
 	}
 	if (f) {
 		if (value!==f.id) return;
 		if (action==="cancel") release(s,"cancel");
-		if (action==="mode") f.ship.toggle();
+		if (action==="mode" && f.craft<REAPER) f.ship.toggle();
+		if (action==="cannon" && f.tank && now>=f.armedAt) cannon(s,f.tank);
 		return;
 	}
 	if (action==="trial") startFlight(s,new Vector3(0,0,-1),true);
 	if (action==="take") takeNearby(player,s.root.Position);
 	if (action==="clock" && players.GetPlayers().size()===1 && now-lastClock>2) lightCycle();
 	if (action==="weather" && players.GetPlayers().size()===1 && now-lastWeather>3) cycle();
-	if (action==="launch" && typeIs(value,"Vector3") && value.Magnitude<=1.05) startFlight(s,value);
+	if (action==="launch" && typeIs(value,"Vector3") && value.Magnitude<=1.05 && validCraft(vector??0))
+		startFlight(s,value,false,(vector??0) as number);
 	if (action==="weapon" && typeIs(value,"number") && s.bag.switchTo(value,s.profile.stats.Kills)) {
 		s.hum.UnequipTools();
 		s.tools.equip(s.bag.weapon);
@@ -308,21 +381,44 @@ events.OnServerEvent.Connect((player,action,value,vector,lift)=>{
 const probe=new Vector3(0,-4,0);
 function tickPilot(s: Soldier,f: Flight,steps: number,dt: number,broadcast: boolean) {
 	if (time()<f.armedAt) return;
-	f.timeLeft-=dt;
-	if (f.timeLeft<=0) {release(s,"battery");return;}
+	if(f.tank) {
+		if(!f.tank.occupiedBy(s.hum)) {release(s,"cancel");return;}
+	} else {
+		f.timeLeft-=dt;
+		if (f.timeLeft<=0) {release(s,"battery");return;}
+	}
 	if (time()-f.lastInput>0.35) f.control=neutral;
 	const d=f.ship;
+	if(f.tank || f.craft===REAPER) {
+		if(!broadcast) return;
+		const delta=math.min(.15,time()-f.lastMove);
+		f.lastMove=time();
+		if(f.tank) {
+			if(time()-f.lastInput<=.35) f.tank.aim(f.control.yaw*math.pi,f.control.lift,delta);
+			d.velocity=f.tank.move(f.control,delta);
+			f.core.CFrame=f.tank.sight;
+		} else {
+			const path=orbit(50-f.timeLeft);
+			f.core.CFrame=path.pose;
+			d.velocity=path.velocity;
+			const candidate=f.focus.add(new Vector3(f.control.roll,0,-f.control.pitch).mul(90*delta));
+			f.focus=new Vector3(math.clamp(candidate.X,-255,255),0,math.clamp(candidate.Z,-180,180));
+		}
+		d.position=f.core.Position;
+		stream.FireAllClients(s.player.UserId,f.id,f.core.CFrame,d.velocity,d.motors,d.mode,f.timeLeft,f.craft,f.focus);
+		return;
+	}
 	for (let i=0;i<steps;i++) {
 		const ground=world.Raycast(d.position,probe,f.filter);
 		const gap=ground && ground.Normal.Y>0.85 ? ground.Distance-RADIUS : math.huge;
-		let contact: BasePart | undefined;
+		let contact: RaycastResult | undefined;
 		const before=d.position;
 		d.step(f.control,(from,delta)=>{
 			const ray=world.Spherecast(from,0.82,delta,f.filter);
-			if (ray) contact=ray.Instance;
+			if (ray && !contact) contact=ray;
 			return ray;
 		},gap);
-		if (contact) {explode(s,contact);return;}
+		if (contact) {explode(s,contact.Instance,contact.Position);return;}
 		if (d.failure) {release(s,d.failure);return;}
 		if(f.course && f.course.move(before,d.position,STEP)) {
 			s.profile.session.once("Gate");
@@ -336,14 +432,15 @@ function tickPilot(s: Soldier,f: Flight,steps: number,dt: number,broadcast: bool
 			s.player.SetAttribute("Gate",f.course.index+1);
 		}
 	}
-	if (d.position.sub(f.course?START:s.root.Position).Magnitude*METRES>(f.course?68:signal(s.profile.stats.Range))) {release(s,"range");return;}
+	if (d.position.sub(f.course?START:s.root.Position).Magnitude*METRES>(f.course?68:signal(s.profile.stats.Range)*fleet[f.craft].range)) {release(s,"range");return;}
 	f.core.CFrame=d.attitude.add(d.position);
-	// A running character can enter a stationary drone without the sweep hitting anything.
+	// A vehicle or character can move into a hovering drone between sweeps.
 	if(!f.course) for (const part of world.GetPartsInPart(f.core,f.overlap)) {
+		if(part.GetAttribute("HitZone")!==undefined) {explode(s,part);return;}
 		const model=part.FindFirstAncestorOfClass("Model");
 		if (model && model.FindFirstChildOfClass("Humanoid")) {explode(s,part);return;}
 	}
-	if (broadcast) stream.FireAllClients(s.player.UserId,f.id,f.core.CFrame,d.velocity,d.motors,d.mode,f.timeLeft);
+	if (broadcast) stream.FireAllClients(s.player.UserId,f.id,f.core.CFrame,d.velocity,d.motors,d.mode,f.timeLeft,f.craft);
 }
 
 let bank=0,send=0;
@@ -376,6 +473,7 @@ const takeNearby=buildArena((player,box)=>{
 	return true;
 });
 enablePractice();
+resetTanks();
 function place(player:Player,body:Model) {
 	const spot=spawnPoint(player);
 	player.SetAttribute("Heading",spot.Z<0 ? 180 : 0);
@@ -420,6 +518,7 @@ run.Heartbeat.Connect(dt=>{
 		inventory(s);
 		place(s.player,s.body);
 	}
+	resetTanks();
 });
 function join(player: Player) {
 	if (profiles.has(player)) return;

@@ -1,4 +1,7 @@
 import { GATES, clockText } from "../shared/course";
+import { fleet, REAPER, TANK } from "../shared/fleet";
+import { armorConfig, TRACK_REPAIR_DURATION } from "../shared/armor";
+import { awards, MASTERY_STEP } from "../shared/career";
 import { SITES, RADIUS, GOAL } from "../shared/match";
 import { BRANCHES, magazine, battery, health, movement, Branch, cap, boost, signal, WEAPONS } from "../shared/combat";
 
@@ -69,6 +72,8 @@ function slot(parent: Instance, x: number, title: string) {
 }
 
 export interface Readout {
+	aimAt?:Vector3;
+	craft:number;
 	mode:string;
 	time:number;
 	speed:number;
@@ -78,6 +83,8 @@ export interface Readout {
 	range:number;
 }
 export class Hud {
+	public selected=0;
+	public clearNotice() {this.until=0;}
 	public ru=true;
 	public help=true;
 	public menu=false;
@@ -98,6 +105,14 @@ export class Hud {
 	private console=rect(this.screen,0,-20,400,58,ink,0.15,0.5,1);
 	private data=label(this.console,0,2,400,28,18,mint,true);
 	private data2=label(this.console,0,30,400,22,13,pale,true);
+	private armorLine=rect(this.console,0,0,400,3,mint);
+	private repairLine=rect(this.console,0,55,195,3,orange);
+	private reloadLine=rect(this.console,205,55,195,3,mint);
+	private reticle=rect(this.screen,0,0,25,25,ink,1);
+	private ring=new Instance("UIStroke");
+	private board=label(this.screen,0,-141,252,31,15,mint,true);
+	private staticLayer=rect(this.screen,0,0,0,0,ink,.84);
+	private lostUntil=0;
 	private center=rect(this.screen,0,0,40,40,ink,1,0.5,0.5);
 	private message=rect(this.screen,0,116,384,36,ink,0.17,0.5,0);
 	private note=label(this.message,0,0,384,36,15,orange,true);
@@ -136,6 +151,7 @@ export class Hud {
 	private summary=label(this.results,0,99,432,32,14,pale,true);
 	private next=label(this.results,0,189,432,25,14,dim,true);
 	private reward=label(this.results,0,137,432,28,16,orange,true);
+	private rewardHint=label(this.results,0,165,432,20,13,mint,true);
 	private signal=rect(this.screen,0,57,330,56,ink,.1,.5);
 	private mission=label(this.signal,0,3,330,25,16,mint,true);
 	private subtitle=label(this.signal,0,27,330,24,13,pale,true);
@@ -166,6 +182,24 @@ export class Hud {
 		this.screen.IgnoreGuiInset=true;
 		this.screen.ResetOnSpawn=false;
 		this.screen.AutoLocalize=false;
+		this.board.Position=new UDim2(.5,-126,1,-184);
+		this.board.BackgroundColor3=ink;
+		this.board.BackgroundTransparency=.11;
+		this.board.Visible=this.staticLayer.Visible=this.reticle.Visible=false;
+		this.staticLayer.Size=UDim2.fromScale(1,1);
+		for(let j=0;j<20;j++) {
+			const line=rect(this.staticLayer,0,0,0,0,j%3===0?mint:pale,.79);
+			line.Position=UDim2.fromScale(0,(j+math.random())/20);
+			line.Size=new UDim2(1,0,0,math.random(1,4));
+		}
+		const lost=label(this.staticLayer,0,0,220,32,15,pale,true);
+		lost.Text="×    SIGNAL LOST    ×";
+		lost.Position=new UDim2(.5,-110,.5,-16);
+		lost.BackgroundTransparency=.16;
+		lost.BackgroundColor3=ink;
+		new Instance("UICorner",this.reticle).CornerRadius=new UDim(1,0);
+		this.ring.Thickness=2;
+		this.ring.Parent=this.reticle;
 		this.menuLayer.Size=UDim2.fromScale(1,1);
 		this.menuLayer.Visible=false;
 		this.score.Name="Match";
@@ -238,6 +272,22 @@ export class Hud {
 		this.latest=this.ru?ru:en;
 		this.until=time()+t;
 	}
+	public interference() {
+		this.lostUntil=time()+.32;
+		this.flash=time()+.45;
+	}
+	public nearTank() {
+		const root=me.Character?.PrimaryPart;
+		if(!root || this.menu || me.GetAttribute("Piloting") || world.GetAttribute("Phase")==="result") return false;
+		const solo=world.GetAttribute("Phase")==="practice";
+		for(const name of ["Azure","Ember"]) {
+			if(!solo && name!==me.Team?.Name) continue;
+			const vehicle=world.FindFirstChild(name+" Tank") as Model|undefined;
+			if(vehicle?.PrimaryPart && !vehicle.GetAttribute("Occupied")
+				&& vehicle.PrimaryPart.Position.sub(root.Position).Magnitude<=armorConfig.entryRadius) return true;
+		}
+		return false;
+	}
 	public hit(amount: number,killed: boolean) {
 		this.flash=time()+0.16;
 		this.say(killed?"ЦЕЛЬ УСТРАНЕНА    +1 ОЧКО":"ПОПАДАНИЕ   −"+amount,killed?"ELIMINATION    +1 POINT":"HIT   −"+amount,killed?2:0.6);
@@ -297,11 +347,12 @@ K / J   Season / time`;
 		const starts=points("StartsIn");
 		const trial=gate>0;
 		this.score.Visible=!result && !practice;
-		this.signal.Visible=practice;
+		this.signal.Visible=practice && !this.menu && (trial || starts>0 || !me.GetAttribute("Piloting"));
 		this.tasks.Visible=this.help && !result && !me.GetAttribute("Piloting");
 		const xp=stat("XP");
 		const badge=me.GetAttribute("Emblem")===true;
-		this.tier.Text=(badge?"★  ":"")+(this.ru?"МАСТЕР ":"MASTERY ")+(math.floor(xp/60)+1)+"    "+xp%60+" / 60 XP";
+		const title=xp<MASTERY_STEP?(this.ru?"«МОХ»":"MOSS"):(this.ru?"МАСТЕР ":"MASTERY ")+(math.floor(xp/MASTERY_STEP)+1);
+		this.tier.Text=(badge?"★  ":"")+title+"    "+xp%MASTERY_STEP+" / "+MASTERY_STEP+" XP";
 		const taken=math.min(3,stat("Taken"))+"/3", intercept=math.min(2,stat("Intercepts"))+"/2";
 		this.objectivesText.Text=(this.ru?"Неделя   •   2 из 3 за ★":"Weekly   •   2 of 3 for ★")+"\n"+(this.ru?"Флаги ":"Flags ")+taken+"   FPV "+intercept+"\n"+(this.ru?"Улучшить время  ":"Beat best  ")+math.min(1,stat("Improved"))+"/1";
 		if(practice) {
@@ -350,7 +401,11 @@ K / J   Season / time`;
 			this.outcome.Text=left===right?(this.ru?"НИЧЬЯ":"DRAW"):blue===(left>right)?(this.ru?"ПОБЕДА":"VICTORY"):(this.ru?"ПОРАЖЕНИЕ":"DEFEAT");
 			this.totals.Text=left+"     /     "+right;
 			this.summary.Text=(this.ru?"Захваты  ":"Captures  ")+stat("Captures")+(this.ru?"     Помощь  ":"     Assists  ")+stat("Assists")+(this.ru?"     Очки  ":"     Score  ")+stat("Score");
-			const skin=xp>=60?(this.ru?"КАМУФЛЯЖ «МОХ»":"MOSS CAMO"):(this.ru?"До окраски ":"Camo in ")+(60-xp)+" XP";
+			const remaining=MASTERY_STEP-xp;
+			const skin=remaining<=0?(this.ru?"КАМУФЛЯЖ «МОХ»":"MOSS CAMO"):(this.ru?"До «Мха» ":"Moss in ")+remaining+" XP";
+			this.rewardHint.Text=remaining<=0?"":remaining<=awards.Intercept+awards.Finish?
+				(this.ru?"Сбей FPV и доиграй раунд":"Shoot down an FPV and finish the round"):
+				(this.ru?"Захвати точку и доиграй раунд":"Capture a point and finish the round");
 			this.reward.Text="+"+stat("RoundXP")+" XP   •   "+skin;
 			this.summary.Text+="    [I] "+(this.ru?"Друг":"Invite");
 			this.next.Text=(this.ru?"Следующий раунд через ":"Next round in ")+seconds+(this.ru?" с":" s");
@@ -410,15 +465,27 @@ K / J   Season / time`;
 		if (stock>0 && (x<10 || x>v.X-10)) return;
 		this.marker.Visible=true;
 		this.marker.Position=UDim2.fromOffset(math.clamp(x,76,math.max(76,v.X-76)),math.clamp(y,116,math.max(116,v.Y-135)));
-		this.cache.Text=(x<76?"◀  ":"")+(this.ru?"ЯЩИК":"CACHE")+"  +2    "+math.ceil(best*0.28)+(this.ru?" м":" m")+(x>v.X-76?"  ▶":"");
+		this.cache.Text=(x<76?"◀  ":"")+(this.ru?"ЯЩИК":"CACHE")+(stock===0?"  +2    ":"    ")+math.ceil(best*0.28)+(this.ru?" м":" m")+(x>v.X-76?"  ▶":"");
 	}
 	public draw(camera: Camera,hum: Humanoid|undefined,drone: Readout|undefined,volume:number,reload?:number) {
 		const now=time();
+		this.staticLayer.Visible=now<this.lostUntil;
+		this.reticle.Visible=false;
+		if(drone?.aimAt) {
+			const [point,visible]=camera.WorldToViewportPoint(drone.aimAt);
+			this.reticle.Visible=true;
+			const v=camera.ViewportSize;
+			const x=point.Z>0?point.X:camera.CFrame.PointToObjectSpace(drone.aimAt).X>0?v.X:0;
+			this.reticle.Position=UDim2.fromOffset(math.clamp(x,16,v.X-16)-12,math.clamp(point.Y,16,v.Y-16)-12);
+			this.ring.Color=visible && stat("ReloadTank")<=world.GetServerTimeNow()?mint:orange;
+		}
 		this.center.Rotation=this.flash>now?45:0;
 		this.menuLayer.Visible=this.menu;
 		if (this.refresh>now) return;
 		this.refresh=now+0.05;
 		const alive=hum!==undefined && hum.Health>0;
+		this.board.Visible=alive && !drone && this.nearTank();
+		this.board.Text=this.ru?"[E]    СЕСТЬ В ТАНК":"[E]    ENTER TANK";
 		const hp=hum?math.ceil(hum.Health):0,maxHp=hum?hum.MaxHealth:100;
 		const ratio=math.clamp(math.min(camera.ViewportSize.X/936,camera.ViewportSize.Y/590),0.56,1.15);
 		for(const s of this.scales) s.Scale=ratio;
@@ -442,20 +509,52 @@ K / J   Season / time`;
 		this.fpv.bar.BackgroundColor3=drone?mint:muted;
 		this.fpv.value.TextColor3=stock===0?red:mint;
 		this.fpv.value.Text=stock+" / 2";
+		this.fpv.name.Text="2   "+fleet[this.selected].name;
 		this.pistol.value.Text=reload!==undefined?"•••":ammo+" / "+magazine(stat("Pistol"),gun);
 		this.console.Visible=!!drone;
+		const driving=drone?.craft===TANK;
+		this.console.AnchorPoint=new Vector2(driving?1:.5,1);
+		this.console.Position=driving?new UDim2(1,-18,1,-20):new UDim2(.5,0,1,-20);
+		this.hints.Position=driving?new UDim2(.5,0,0,192):new UDim2(.5,0,1,-94);
 		this.inventory.Visible=!drone;
 		this.center.Visible=alive && !this.menu && reload===undefined;
 		this.hints.Visible=this.help && alive && reload===undefined && world.GetAttribute("Phase")!=="result";
 		this.keys.Text=drone?(this.ru?"WASD наклон   Q/E курс   Space/Shift высота   M режим   N ПНВ   X выход":"WASD tilt   Q/E yaw   Space/Shift lift   M mode   N NV   X exit")
-			:(this.ru?"ЛКМ огонь     ПКМ прицел     R перезарядка     2 запуск FPV     H скрыть":"LMB fire     RMB aim     R reload     2 launch FPV     H hide");
+			:(this.ru?"ЛКМ огонь   ПКМ прицел   R зарядить   Y тип   2 запуск   6 танк   H скрыть":"LMB fire   RMB aim   R reload   Y model   2 launch   6 tank   H hide");
 		if(!drone && world.GetAttribute("Phase")==="live")
 			this.keys.Text=(world.GetAttribute("Duel")?(this.ru?"Захвати B":"Capture B"):(this.ru?"Захвати A B C":"Capture A B C"))+
-				(this.ru?"   •   2 FPV    F защита    G помощь    B ящик    I друг":"   •   2 FPV    F defend    G help    B cache    I invite");
+				(this.ru?"   •   Y тип   2 запуск   6 танк   F защита   G помощь   B ящик":"   •   Y model   2 launch   6 tank   F defend   G help   B cache");
+		this.armorLine.Visible=this.repairLine.Visible=this.reloadLine.Visible=drone?.craft===TANK;
 		if (drone) {
 			this.data.TextColor3=drone.time<=8?red:mint;
+			this.data2.TextColor3=pale;
 			this.data.Text=drone.mode.upper()+"    "+math.ceil(drone.time)+" s    "+math.round(drone.speed)+" km/h    "+math.floor(drone.alt)+" m";
-			this.data2.Text=(drone.nv?"NV   ":"FPV   ")+drone.tilt+"°      V  "+math.round(volume*100)+"%      "+drone.range+" / "+(stat("Gate")>0?68:signal(stat("Range")))+" m";
+			const spec=fleet[drone.craft];
+			this.data2.Text=spec.name+(drone.nv?"  NV   ":"   ")+drone.tilt+"°      V  "+math.round(volume*100)+"%      "+drone.range+" / "+(stat("Gate")>0?68:math.floor(signal(stat("Range"))*spec.range))+" m";
+			if(drone.craft===TANK) {
+				const clock=world.GetServerTimeNow();
+				const repair=math.clamp(stat("RepairAt")-clock,0,TRACK_REPAIR_DURATION);
+				const loading=math.clamp(stat("ReloadTank")-clock,0,armorConfig.reload);
+				this.armorLine.Size=UDim2.fromOffset(400*stat("TankHP")/armorConfig.hp,3);
+				this.repairLine.Size=UDim2.fromOffset(195*(1-repair/TRACK_REPAIR_DURATION),3);
+				this.repairLine.BackgroundColor3=repair>0?orange:mint;
+				this.reloadLine.Size=UDim2.fromOffset(195*(1-loading/armorConfig.reload),3);
+				this.reloadLine.BackgroundColor3=loading>0?orange:mint;
+				this.data.TextColor3=stat("TankHP")<armorConfig.hp/2?orange:mint;
+				this.data.Text=(this.ru?"КОРПУС":"HULL")+"    "+stat("TankHP")+" / "+armorConfig.hp+" HP    "+math.round(drone.speed)+" km/h";
+				this.data2.TextColor3=repair>0?orange:mint;
+				const modules=(this.ru?"Л":"L")+(repair>0 && me.GetAttribute("LeftDown")?" ×":" ✓")+"   "+
+					(this.ru?"П":"R")+(repair>0 && me.GetAttribute("RightDown")?" ×":" ✓");
+				const fix=repair>0?(this.ru?"  РЕМОНТ ":"  REPAIR ")+string.format("%.1f",math.ceil(10*repair)/10):(this.ru?"  МТО ✓":"  ENG ✓");
+				const gun=loading>0?(this.ru?"ЗАРЯДКА ":"RELOAD ")+string.format("%.1f",loading):(this.ru?"ОРУДИЕ ГОТОВО":"GUN READY");
+				this.data2.Text=modules+fix+"      •      "+gun;
+				this.keys.Text=this.ru?"WASD ход   Мышь башня   ЛКМ огонь   ПКМ / C прицел   E выход":"WASD drive   Mouse aim   LMB fire   RMB / C scope   E exit";
+			} else if(drone.craft===REAPER) {
+				this.data.Text="MQ-9 REAPER    "+math.ceil(drone.time)+" s    "+math.floor(drone.alt)+" m";
+				this.data2.Text=(this.ru?"ОБЗОР":"FOV")+"   "+drone.tilt+"°    •    "+(this.ru?"СЕВЕР ↑":"NORTH ↑");
+				this.keys.Text=this.ru?"WASD камера   Q/E масштаб   N ПНВ   X выход":"WASD camera   Q/E zoom   N NV   X exit";
+				if(world.GetAttribute("Phase")==="live") this.keys.Text+=this.ru?"   G помощь":"   G help";
+			}
 		}
 		const empty=stock===0 && !drone;
 		this.message.Visible=!this.results.Visible && (!alive || this.until>now || (empty && stat("Gate")===0));

@@ -35,7 +35,7 @@ export class Controls {
 		gui.MenuOpened.Connect(() => this.clear());
 	}
 
-	public bind(active: boolean) {
+	public bind(active: boolean,tank=false) {
 		this.clear();
 		actions.UnbindAction("Pilot");
 		if (!active) return;
@@ -51,6 +51,10 @@ export class Controls {
 				if (code === key.Thumbstick1) this.left = position;
 				else this.right = position;
 			} else if (state === Enum.UserInputState.Begin) {
+				if(tank && code===key.E) {
+					this.command("cancel");
+					return Enum.ContextActionResult.Sink;
+				}
 				this.gamepad = event.UserInputType === Enum.UserInputType.Gamepad1;
 				const action = commands.get(code);
 				if (action) this.command(action);

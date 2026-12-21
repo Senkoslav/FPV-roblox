@@ -1,7 +1,7 @@
 import { recording } from "./motors";
+import { fleet, REAPER, TANK } from "../shared/fleet";
 // Visible to other players. The server owns the collision proxy.
 const carbon = Color3.fromRGB(28, 33, 39);
-const orange = Color3.fromRGB(255, 91, 24);
 const alloy = Color3.fromRGB(105, 117, 124);
 const mint = Color3.fromRGB(82, 255, 214);
 const world = game.GetService("Workspace");
@@ -13,8 +13,10 @@ export class Airframe {
 	private spin = [0, 0, 0, 0];
 	private discs = new Array<Part>();
 
-	public constructor() {
-		this.model.Name = "LS-05";
+	public constructor(private craft=0) {
+		this.model.Name = fleet[craft].name;
+		const orange=Color3.fromHex(fleet[craft].color);
+		if(craft===TANK) return;
 		const piece = (name: string, size: Vector3, pose: CFrame, color: Color3, round = false) => {
 			const part = new Instance("Part");
 			part.Name = name;
@@ -30,7 +32,25 @@ export class Airframe {
 			part.Parent = this.model;
 			return part;
 		};
+		if(craft===REAPER) {
+			const body=new Vector3(14,1.65,1.65);
+			const axis=CFrame.Angles(0,math.pi/2,0);
+			this.model.Name="MQ-9 Reaper";
+			this.model.PrimaryPart=piece("Fuselage",new Vector3(1.35,1.3,12),CFrame.identity,orange);
+			piece("Spine",body,axis,orange,true);
+			piece("Radome",new Vector3(1.8,2,3.8),new CFrame(0,.23,-5.7),orange).Shape=Enum.PartType.Ball;
+			piece("Optics",Vector3.one.mul(1.15),new CFrame(0,-.91,-5.6),carbon).Shape=Enum.PartType.Ball;
+			for(const i of [-1,1]) {
+				piece("Wing",new Vector3(12,.25,1.95),new CFrame(i*6,0,.2).mul(CFrame.Angles(0,-i*.055,i*.035)),orange);
+				piece("Wingtip",new Vector3(.35,.25,1.4),new CFrame(i*12,.21,.53),i>0?mint:Color3.fromHex("e14835"));
+				piece("V-tail",new Vector3(4.5,.23,1.65),new CFrame(i*1.72,1.38,5.55).mul(CFrame.Angles(0,-i*.18,i*.69)),alloy);
+			}
+			piece("Propeller",new Vector3(.1,4,4),new CFrame(0,0,7.15).mul(axis),carbon,true).Transparency=.65;
+			return;
+		}
 		this.model.PrimaryPart = piece("Deck", new Vector3(0.19, 0.046, 0.48), CFrame.identity, carbon);
+		if(craft===2) piece("Long cell",new Vector3(.2,.1,.42),new CFrame(0,.16,.03),orange);
+		if(craft===1) for(const side of [-1,1]) piece("Fin",new Vector3(.035,.18,.17),new CFrame(.11*side,.08,.19),orange);
 		piece("Cell", new Vector3(0.16, 0.105, 0.29), new CFrame(0, 0.08, 0.04), alloy);
 		piece("Strap", new Vector3(0.174, 0.119, 0.073), new CFrame(0, 0.08, 0.06), orange);
 		piece("Camera", new Vector3(0.12, 0.12, 0.1), new CFrame(0, 0.05, -0.22), orange);
@@ -58,8 +78,10 @@ export class Airframe {
 	}
 
 	public show(pose: CFrame, dt: number, motors: number[]) {
+		if(this.craft===TANK) return;
 		this.model.Parent = world;
 		this.model.PivotTo(pose);
+		if(this.craft===REAPER) return;
 		if (!this.buzz) {
 			const emitter=new Instance("AudioEmitter",this.model.PrimaryPart);
 			emitter.Name="Rotors";

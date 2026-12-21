@@ -1,7 +1,7 @@
 const service=game.GetService("AnalyticsService");
 const offline=game.GetService("RunService").IsStudio() || game.PlaceId===0;
 const fields=Enum.AnalyticsCustomFieldKeys;
-type Event="Spawn"|"ControlReady"|"FirstLaunch"|"Gate"|"Live"|"Contribution"|"Result"|"NextAction"|"Leave"|"ProfileError"|"Resupply"|"Practice"|"Roster"|"Launch60"|"Match120";
+type Event="Spawn"|"ControlReady"|"FirstLaunch"|"Gate"|"Live"|"Contribution"|"FirstCamo"|"Result"|"NextAction"|"Leave"|"ProfileError"|"Resupply"|"Practice"|"Roster"|"Launch60"|"Match120";
 
 // Optional actions (e.g. tutorial vs direct PvP) must not imply previous funnel steps.
 export class Session {

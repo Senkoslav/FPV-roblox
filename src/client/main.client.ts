@@ -1,4 +1,8 @@
 import { training, shortcuts } from "./training";
+import { watchTanks } from "./tiger";
+import { fleet, REAPER, TANK } from "../shared/fleet";
+import { armorConfig, Zone, zoneGroup, TRACK_REPAIR_DURATION } from "../shared/armor";
+import { MASTERY_STEP } from "../shared/career";
 import { START, clockText } from "../shared/course";
 import { bootprints, snowfall } from "./weather";
 import { woodland } from "./foliage";
@@ -12,7 +16,7 @@ import { MotorAudio } from "./motors";
 import { Hud, Readout, stat } from "./hud";
 import { WeaponAudio } from "./weaponAudio";
 import { handling, ObserverPose, reloadState } from "./handling";
-import { burst, eject, shot } from "./effects";
+import { burst, eject, shot, cannonFlash, wreck, sparks } from "./effects";
 
 const world=game.GetService("Workspace");
 const me=game.GetService("Players").LocalPlayer;
@@ -24,6 +28,7 @@ const events=shared.WaitForChild("Combat") as RemoteEvent;
 const stream=shared.WaitForChild("Telemetry") as UnreliableRemoteEvent;
 if (!game.IsLoaded()) game.Loaded.Wait();
 task.spawn(woodland);
+watchTanks();
 task.spawn(snowfall);
 bootprints();
 for (const kind of [Enum.CoreGuiType.Backpack,Enum.CoreGuiType.Health,Enum.CoreGuiType.Chat,Enum.CoreGuiType.PlayerList])
@@ -84,6 +89,8 @@ training();
 const key=Enum.KeyCode;
 const idle=[0,0,0,0];
 interface View {
+	craft:number;
+	focus:Vector3;
 	id:number;
 	model:Airframe;
 	target:CFrame;
@@ -103,6 +110,9 @@ let trigger=false;
 let nextFire=0;
 let localParts=new Array<BasePart>();
 let trim=0;
+let zoom=48;
+let turretYaw=0,turretPitch=0;
+let scope=false;
 let yaw=0;
 let pitch=0;
 let aim=false;
@@ -153,26 +163,34 @@ function detach(owner:number,id:number) {
 		controls.bind(false);
 	}
 }
-function track(owner:number,id:number,pose:CFrame,ttl:number) {
+function track(owner:number,id:number,pose:CFrame,ttl:number,craft:number) {
 	if (id<=(lastEnded.get(owner)??0)) return undefined;
 	const prev=views.get(owner);
 	if (prev && prev.id===id) return prev;
 	if (prev && prev.id>id) return undefined;
 	if (prev) detach(owner,prev.id);
-	const view:View={id,model:new Airframe(),target:pose,pose,motors:[0.51,0.51,0.51,0.51],mode:"Angle",velocity:Vector3.zero,ttl,seen:time()};
+	const view:View={id,craft,focus:Vector3.zero,model:new Airframe(craft),target:pose,pose,motors:[0.51,0.51,0.51,0.51],mode:"Angle",velocity:Vector3.zero,ttl,seen:time()};
 	views.set(owner,view);
 	if (owner===me.UserId) {
 		current=view;
+		if(craft===TANK) {
+			scope=false;
+			turretYaw=math.atan2(-pose.LookVector.X,-pose.LookVector.Z);
+			turretPitch=math.asin(pose.LookVector.Y);
+		}
+		zoom=48;
+		hud.clearNotice();
 		aim=hud.menu=nv=trigger=false;
 		wearing=time()+.85;
-		controls.bind(true);
+		controls.bind(true,craft===TANK);
 		lastControl=0;
 	}
 	return view;
 }
-stream.OnClientEvent.Connect((owner:number,id:number,pose:CFrame,velocity:Vector3,motors:number[],mode:Mode,ttl:number)=>{
-	const view=track(owner,id,pose,ttl);
+stream.OnClientEvent.Connect((owner:number,id:number,pose:CFrame,velocity:Vector3,motors:number[],mode:Mode,ttl:number,craft:number,focus?:Vector3)=>{
+	const view=track(owner,id,pose,ttl,craft);
 	if (!view) return;
+	if(focus) view.focus=focus;
 	view.target=pose;
 	view.velocity=velocity;
 	view.motors=motors;
@@ -180,7 +198,29 @@ stream.OnClientEvent.Connect((owner:number,id:number,pose:CFrame,velocity:Vector
 	view.ttl=ttl;
 	view.seen=time();
 });
-events.OnClientEvent.Connect((action:string,a:unknown,b:unknown,c:unknown,d:number)=>{
+events.OnClientEvent.Connect((action:string,a:unknown,b:unknown,c:unknown,d:number,craft:number)=>{
+	if(action==="wreck") {
+		wreck(a as CFrame,sound.volume());
+		const cam=world.CurrentCamera;
+		if(cam) shake=math.max(shake,.105*math.max(0,1-cam.CFrame.Position.sub((a as CFrame).Position).Magnitude/85));
+	}
+	if(action==="armorContact") sparks(a as Vector3,sound.volume());
+	if(action==="cannon") {
+		cannonFlash(a as CFrame,b as Vector3,sound.volume());
+		if(c===me.UserId) shake=.042;
+	}
+	if(action==="busyTank") hud.say("ПОДОЙДИ К СВОБОДНОМУ ТАНКУ","MOVE CLOSER TO A FREE TANK");
+	if(action==="armor") {
+		const zone=b as Zone;
+		const labels={Hull:"КОРПУС",Front:"ЛОБ",Turret:"БАШНЯ",Roof:"КРЫША",Ammo:"БОЕКОМПЛЕКТ",Engine:"ДВИГАТЕЛЬ",Rear:"КОРМА",LeftTrack:"ЛЕВАЯ ГУСЕНИЦА",RightTrack:"ПРАВАЯ ГУСЕНИЦА"};
+		const track=zone==="LeftTrack" || zone==="RightTrack";
+		const hp=tostring(a)+" HP";
+		const crit=zoneGroup[zone]==="critical";
+		const duration=TRACK_REPAIR_DURATION;
+		if(c===true) hud.interference();
+		hud.say(labels[zone]+"  •  "+(a===0?(crit?"УНИЧТОЖЕН (КРИТ)":"ТАНК УНИЧТОЖЕН"):track?"СБИТА ("+duration+" с)":"ПОПАДАНИЕ  "+hp),
+			zone.upper()+"  •  "+(a===0?(crit?"CRITICAL KILL":"TANK DESTROYED"):track?"DISABLED ("+duration+" s)":"HIT  "+hp),3);
+	}
 	if (action==="delivered") {
 		const ours=(me.Team?.Name==="Azure")===(a===1);
 		hud.say(ours?"ДОСТАВКА   +10 КОМАНДЕ":"СОПЕРНИК ДОСТАВИЛ ЯЩИК   +10",ours?"DELIVERED   +10 TEAM":"ENEMY DELIVERED   +10");
@@ -191,12 +231,14 @@ events.OnClientEvent.Connect((action:string,a:unknown,b:unknown,c:unknown,d:numb
 		const t=clockText(a as number)+" s";
 		hud.say((b?"РЕКОРД  ":"ФИНИШ  ")+t+"    [T] ЕЩЁ РАЗ",(b?"PERSONAL BEST  ":"FINISH  ")+t+"    [T] RETRY",4);
 	}
-	if (action==="launch") track(a as number,b as number,c as CFrame,d);
+	if (action==="launch") track(a as number,b as number,c as CFrame,d,craft);
 	if (action==="end") {
 		detach(a as number,b as number);
 		if (a!==me.UserId) return;
+		if(c==="destroyed") hud.say("ТАНК ПОТЕРЯН   •   "+armorConfig.respawn+" с","TANK LOST   •   "+armorConfig.respawn+" s");
+		if(c==="park") hud.say("ТАНК ОСТАНОВЛЕН","TANK PARKED");
 		if (c==="retry") hud.say("ТРЕНИРОВКА    [T] ПОВТОРИТЬ","TRAINING    [T] RETRY",3);
-		if (c==="impact") hud.say("FPV   /   ПОДРЫВ","FPV   /   DETONATED",1.1);
+		if (c==="impact") {hud.interference();hud.say("FPV   /   ПОДРЫВ","FPV   /   DETONATED",1.1);}
 		if (c==="battery") hud.say("АККУМУЛЯТОР РАЗРЯЖЕН","BATTERY EMPTY");
 		if (c==="range" || c==="water") hud.say("СИГНАЛ ПОТЕРЯН","SIGNAL LOST");
 		if (c==="cancel") hud.say("СВЯЗЬ ПРЕРВАНА    −1 FPV","DISCONNECTED    −1 FPV");
@@ -240,6 +282,11 @@ input.InputBegan.Connect((e,busy)=>{
 	if (k===key.H || k===key.DPadDown) hud.help=!hud.help;
 	if (k===key.V || k===key.DPadLeft) {sound.cycle();weapons.volume(sound.volume());}
 	if (current) {
+		if(current.craft===TANK) {
+			if(e.UserInputType===Enum.UserInputType.MouseButton1 || k===key.ButtonR2) events.FireServer("cannon",current.id);
+			if(e.UserInputType===Enum.UserInputType.MouseButton2 || k===key.C) scope=!scope;
+			return;
+		}
 		if(k===key.N || k===key.ButtonB) {
 			if(stat("Camera")>0 || world.GetAttribute("Night")) nv=!nv;
 			else hud.say("ОТКРОЙ ПНВ В МЕНЮ U","UNLOCK NIGHT VISION IN U");
@@ -256,6 +303,10 @@ input.InputBegan.Connect((e,busy)=>{
 	if (hud.menu) {
 		const idx=numbers.indexOf(k);
 		if (idx>=0) events.FireServer("upgrade",BRANCHES[idx]);
+		return;
+	}
+	if(k===key.E && hud.nearTank()) {
+		events.FireServer("launch",Vector3.zero,TANK);
 		return;
 	}
 	if (k===key.E && stat("Stock")===0) {
@@ -277,7 +328,14 @@ input.InputBegan.Connect((e,busy)=>{
 		if (unlocked(id,stat("Kills"))) events.FireServer("weapon",id);
 		else hud.say(WEAPONS[id].name+"    /    ОТКРОЕТСЯ НА УР. "+WEAPONS[id].level,WEAPONS[id].name+"    /    REQUIRES LV. "+WEAPONS[id].level);
 	}
-	if (k===key.Two || k===key.ButtonY) events.FireServer("launch",CFrame.Angles(0,yaw,0).LookVector);
+	if(k===key.Y) {
+		hud.selected=(hud.selected+1)%TANK;
+		const spec=fleet[hud.selected];
+		const tip=spec.name+"   •   "+math.round(spec.speed*100)+"% V   /   "+math.round(spec.endurance*100)+"% BAT";
+		if(hud.selected===REAPER) hud.say("MQ-9 REAPER   •   РАЗВЕДКА","MQ-9 REAPER   •   RECON");
+		else hud.say(tip,tip);
+	}
+	if (k===key.Two || k===key.ButtonY || k===key.Six) events.FireServer("launch",CFrame.Angles(0,yaw,0).LookVector,k===key.Six?TANK:hud.selected);
 	if (k===key.R || k===key.ButtonB) events.FireServer("reload");
 	if (e.UserInputType===Enum.UserInputType.MouseButton1 || k===key.ButtonR2) {trigger=true;fire();}
 	if (e.UserInputType===Enum.UserInputType.MouseButton2 || k===key.ButtonL2) aim=true;
@@ -320,20 +378,49 @@ function soldierCamera(camera:Camera, root: BasePart, canLook:boolean, dt:number
 }
 
 function pilotCamera(camera:Camera, v: View,dt:number,paused:boolean): Readout {
+	const driving=v.craft===TANK;
+	if(driving && !paused) {
+		const mouse=input.GetMouseDelta(),factor=scope?.0014:.0035;
+		turretYaw=(turretYaw-mouse.X*factor+math.pi)%(2*math.pi)-math.pi;
+		turretPitch=math.clamp(turretPitch-mouse.Y*factor,armorConfig.minElevation,armorConfig.maxElevation);
+	}
 	if (time()-lastControl>=1/40) {
 		const move=controls.sample(v.mode);
-		events.FireServer("input",v.id,paused ? Vector3.zero : new Vector3(move.pitch,move.roll,move.yaw),paused?0:move.lift);
+		if(driving) events.FireServer("input",v.id,new Vector3(paused?0:move.pitch,paused?0:move.roll,turretYaw/math.pi),turretPitch);
+		else events.FireServer("input",v.id,paused ? Vector3.zero : new Vector3(move.pitch,move.roll,move.yaw),paused?0:move.lift);
 		lastControl=time();
 	}
 	const tilt=(v.mode==="Angle"?3:15)+trim;
 	const pose=v.pose;
-	camera.CFrame=pose.mul(CFrame.Angles(math.rad(tilt),0,0));
-	camera.FieldOfView=83;
+	if(driving) {
+		const base=pose.PointToWorldSpace(new Vector3(0,0,7.32));
+		const look=CFrame.Angles(0,turretYaw,0).mul(CFrame.Angles(turretPitch,0,0));
+		if(scope) camera.CFrame=look.add(pose.Position.add(pose.UpVector.mul(.48)));
+		else {
+			const start=base.add(new Vector3(0,3.8,0));
+			const offset=look.LookVector.mul(-24).add(new Vector3(0,3.7,0));
+			const filter=new RaycastParams();
+			const vehicle=world.FindFirstChild(stat("TankTeam")===1?"Azure Tank":"Ember Tank");
+			filter.FilterDescendantsInstances=vehicle?[vehicle,me.Character!]:[me.Character!];
+			filter.RespectCanCollide=true;
+			const hit=world.Spherecast(start,.45,offset,filter);
+			const pos=hit?start.add(offset.Unit.mul(math.max(.1,hit.Distance-.35))):start.add(offset);
+			camera.CFrame=CFrame.lookAt(pos,base.add(look.LookVector.mul(65)));
+		}
+		camera.FieldOfView=scope?29:69;
+	} else if(v.craft===REAPER) {
+		if(!paused) zoom=math.clamp(zoom-controls.sample(v.mode).yaw*dt*42,12,70);
+		camera.CFrame=CFrame.lookAt(pose.Position,v.focus,new Vector3(0,0,-1));
+		camera.FieldOfView=zoom;
+	} else {
+		camera.CFrame=pose.mul(CFrame.Angles(math.rad(tilt),0,0));
+		camera.FieldOfView=83;
+	}
 	const speed=v.velocity.Magnitude*METRES;
-	sound.update(v.motors,speed,false,paused,dt);
-	if (!paused) sound.warnBattery(v.ttl);
+	sound.update(v.motors,speed,false,paused || v.craft>=REAPER,dt);
+	if (!paused && v.craft!==TANK) sound.warnBattery(v.ttl);
 	const distance=(stat("Gate")>0?START:me.Character?.PrimaryPart?.Position)?.sub(pose.Position).Magnitude??0;
-	return {mode:v.mode,time:v.ttl,speed:speed*3.6,alt:pose.Position.Y*METRES,tilt,nv,range:math.floor(distance*METRES)};
+	return {craft:v.craft,aimAt:driving?pose.PointToWorldSpace(new Vector3(0,0,-58)):undefined,mode:v.mode,time:v.ttl,speed:speed*3.6,alt:pose.Position.Y*METRES,tilt:v.craft===REAPER?math.round(zoom):tilt,nv,range:math.floor(distance*METRES)};
 }
 
 run.BindToRenderStep("LostSignal",Enum.RenderPriority.Camera.Value+1,dt=>{
@@ -376,7 +463,7 @@ run.BindToRenderStep("LostSignal",Enum.RenderPriority.Camera.Value+1,dt=>{
 	let readings: Readout|undefined;
 	const ready=current && alive && time()>=wearing;
 	for (const item of localParts) {
-		if (item.Parent) item.LocalTransparencyModifier=ready ? 0 : 1;
+		if (item.Parent) item.LocalTransparencyModifier=ready && current?.craft!==TANK ? 0 : 1;
 	}
 	first.night(camera,!!ready && nv);
 	if (current && ready) {
@@ -390,7 +477,7 @@ run.BindToRenderStep("LostSignal",Enum.RenderPriority.Camera.Value+1,dt=>{
 			else {
 				const id=stat("Weapon");
 				if (trigger && locked && WEAPONS[id].auto) fire();
-				first.show(camera,id,aim,reload?.motion,root.AssemblyLinearVelocity.Magnitude,recoil,dt,stat("XP")>=60);
+				first.show(camera,id,aim,reload?.motion,root.AssemblyLinearVelocity.Magnitude,recoil,dt,stat("XP")>=MASTERY_STEP);
 			}
 		} else first.hide();
 		sound.update(idle,0,false,true,dt);

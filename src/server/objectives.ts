@@ -17,9 +17,9 @@ export function assign(p:Player) {
 	resetScore(p);
 }
 export function resetScore(p:Player) {
-	for(const key of ["Score","Captures","Assists","Frags"]) p.SetAttribute(key,0);
+	for(const key of ["Score","Captures","Assists","Frags","TankHits","TanksDestroyed"]) p.SetAttribute(key,0);
 }
-export function credit(p:Player,key:"Captures"|"Assists"|"Frags",amount:number) {
+export function credit(p:Player,key:"Captures"|"Assists"|"Frags"|"TankHits"|"TanksDestroyed",amount:number) {
 	p.SetAttribute(key,((p.GetAttribute(key) as number)??0)+1);
 	p.SetAttribute("Score",((p.GetAttribute("Score") as number)??0)+amount);
 }

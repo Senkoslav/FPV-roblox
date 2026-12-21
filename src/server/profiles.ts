@@ -1,5 +1,5 @@
 import { Session } from "./analytics";
-import { blankCareer, Contribution, finishCourse, mergeCareer, Merit, readCareer, updateWeek, weekId } from "../shared/career";
+import { blankCareer, Contribution, finishCourse, MASTERY_STEP, mergeCareer, Merit, readCareer, updateWeek, weekId } from "../shared/career";
 import { BRANCHES, cap, fresh, points, Progress } from "../shared/combat";
 
 const offline = game.GetService("RunService").IsStudio() || game.GameId === 0;
@@ -49,6 +49,7 @@ export class Profile {
 	public session:Session;
 	public career=blankCareer();
 	private contribution=new Contribution();
+	private firstAction?:Merit;
 	private sessionId=game.GetService("HttpService").GenerateGUID(false);
 	private baseline?:Receipt;
 	private receipt():Receipt {
@@ -100,13 +101,17 @@ export class Profile {
 		const grant=this.contribution.grant(reason,key,time());
 		if(grant===0) return;
 		if(reason!=="Finish") {
+			if(this.firstAction===undefined) this.firstAction=reason;
 			this.session.action(round);
 			this.session.once("Contribution",reason);
 		}
 		this.rollWeek();
 		if(reason==="Capture") this.career.Taken++;
 		if(reason==="Intercept") this.career.Intercepts++;
+		const before=this.career.XP;
 		this.career.XP+=grant;
+		if(before<MASTERY_STEP && this.career.XP>=MASTERY_STEP)
+			this.session.once("FirstCamo",this.firstAction??"rejoin");
 		this.player.SetAttribute("RoundXP",this.contribution.earned);
 		this.sync();
 	}

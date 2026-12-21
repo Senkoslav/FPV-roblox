@@ -397,6 +397,69 @@ check("Team contribution caps, repeat victims, AFK and once-only delivery reward
 	assert(c:grant("Deliver")==20 and c:grant("Deliver")==0)
 end)
 
+check("Moss unlocks from one capture and a completed round without kills",function()
+	local c=career.Contribution.new()
+	assert(c:grant("Capture",1)==40 and c.earned<career.MASTERY_STEP)
+	assert(c:grant("Finish")==20 and c.earned==career.MASTERY_STEP)
+	assert(c:grant("Finish")==0 and c.earned==60)
+end)
+
+check("Two rounds with one FPV interception each unlock Moss",function()
+	local xp=0
+	for round=1,2 do
+		local c=career.Contribution.new()
+		xp+=c:grant("Intercept")
+		assert(xp<career.MASTERY_STEP)
+		xp+=c:grant("Finish")
+		assert((xp>=career.MASTERY_STEP)==(round==2))
+	end
+end)
+
+check("Support can unlock Moss with three assists and a finish",function()
+	local c=career.Contribution.new()
+	for id=1,3 do
+		assert(c:grant("Assist",id,10)==15)
+	end
+	assert(c.earned<career.MASTERY_STEP)
+	assert(c:grant("Finish")==20 and c.earned>=career.MASTERY_STEP)
+end)
+
+check("First camo records elapsed seconds and first action only on unlock",function()
+	local now,events=10,{}
+	local services={
+		GetService=function(self) return self end,
+		WaitForChild=function(self) return self end,
+		IsStudio=function() return true end,
+		GenerateGUID=function() return "test" end,
+	}
+	local modules={career=career,combat=combat}
+	local env={
+		game=services, time=function() return now end,
+		require=function() return {import=function(_,_,_,name) return modules[name] end} end,
+		Enum={AnalyticsCustomFieldKeys={CustomField01={Name="version"},CustomField02={Name="entry"},CustomField03={Name="detail"}}},
+		print=function(_,name,detail,value)
+			if name=="FirstCamo" then table.insert(events,{detail,value}) end
+		end,
+	}
+	local server=game.ServerScriptService.TS
+	modules.analytics=luau.load(server.analytics.Source,{environment=env})()
+	local Profile=luau.load(server.profiles.Source,{environment=env})().Profile
+	local player={UserId=1,SetAttribute=function(self,k,v) self[k]=v end}
+	local profile=Profile.new(player)
+	profile:load()
+	now=15
+	profile.session:once("ControlReady")
+	profile:award(1,"Capture",1)
+	assert(#events==0 and player.XP==40)
+	now=95
+	profile:award(1,"Finish")
+	assert(#events==1 and events[1][1]=="Capture" and events[1][2]==80)
+	local returning=Profile.new(player,{GetAsync=function() return {XP=60} end})
+	returning:load()
+	returning:award(2,"Capture",1)
+	assert(#events==1 and player.XP==100)
+end)
+
 check("Optional stock carryover guarantees one FPV and resets at round start",function()
 	local bag=combat.Loadout.new()
 	for _,stock in {0,1,2,3} do
@@ -409,4 +472,55 @@ check("Optional stock carryover guarantees one FPV and resets at round start",fu
 	assert(bag.drones==2)
 end)
 
+local armor=load(shared.armor)
+check("Each track stops the tank for exactly six seconds and a repeat resets the deadline",function()
+	assert(armor.TRACK_REPAIR_DURATION==6)
+	for _,zone in {"LeftTrack","RightTrack"} do
+		local a=armor.Armor.new()
+		a:strike(zone,3)
+		assert(a:immobilized(8.999) and not a:immobilized(9))
+		a:strike(zone,8)
+		assert(a:immobilized(9) and a:immobilized(13.999) and not a:immobilized(14))
+		assert(a.hp==armor.armorConfig.hp)
+	end
+end)
+check("Tank front resists all FPV models, turret uses standard armor, rear is critical",function()
+	for _,amount in armor.armorConfig.fpvDamage do
+		local front,side,back=armor.Armor.new(),armor.Armor.new(),armor.Armor.new()
+		front:strike("Front",0,amount)
+		side:strike("Turret",0,amount)
+		back:strike("Rear",0,amount)
+		assert(front.hp>side.hp and side.hp==armor.armorConfig.hp-amount and back.hp==0)
+	end
+end)
+check("A second track hit keeps both sides disabled until the new deadline",function()
+	local a=armor.Armor.new()
+	a:strike("LeftTrack",1)
+	a:strike("RightTrack",4)
+	assert(a.left and a.right and a:immobilized(9.999) and not a:immobilized(10))
+	a:strike("RightTrack",11)
+	assert(not a.left and a.right)
+end)
+check("Hull survives one FPV while each critical zone destroys a full tank",function()
+	local a=armor.Armor.new()
+	a:strike("Hull",0)
+	assert(a.hp==80 and not a:immobilized(0))
+	a:strike("Hull",1)
+	assert(a.hp==0)
+	for _,zone in {"Engine","Ammo","Roof","Rear"} do
+		local tank=armor.Armor.new()
+		tank:strike(zone,0)
+		assert(tank.hp==0,zone)
+	end
+end)
+check("Fleet choices are bounded and the Reaper maintains its orbit",function()
+	local fleet=load(shared.fleet)
+	for _,id in {-1,1.5,5,0/0,"1"} do assert(not fleet.validCraft(id)) end
+	for i=0,4 do assert(fleet.validCraft(i)) end
+	for i=0,50 do
+		local path=fleet.orbit(i)
+		near(path.pose.Position.Y,145,.001)
+		near(path.pose.LookVector:Dot(path.velocity.Unit),1,.001)
+	end
+end)
 print(("Lost Signal: %d checks passed"):format(passed))
